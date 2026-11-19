@@ -94,21 +94,6 @@ class SyncJobRunner:
                     finishedAt=datetime.now(UTC).isoformat(),
                     output="服务重启，无法确认原同步任务的最终状态。",
                 )
-            last_succeeded_at = self._tasks[key]["lastSucceededAt"]
-            if isinstance(last_succeeded_at, str):
-                started_at = self._tasks[key]["startedAt"]
-                self._history.add_completed(
-                    record_id=f"legacy-{key}-{last_succeeded_at}",
-                    task=key,  # type: ignore[arg-type]
-                    started_at=(
-                        started_at
-                        if isinstance(started_at, str)
-                        else last_succeeded_at
-                    ),
-                    finished_at=last_succeeded_at,
-                    result="succeeded",
-                    method="dialog",
-                )
         self._persist_locked()
 
     def _snapshot_locked(self) -> dict[str, object]:

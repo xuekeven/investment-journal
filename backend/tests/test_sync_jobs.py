@@ -1,9 +1,11 @@
 import subprocess
 import time
+from datetime import UTC, datetime
 
 import pytest
 
 import app.sync_jobs as sync_jobs
+from app.sync_history import SyncHistoryStore
 
 
 def wait_until_finished(runner: sync_jobs.SyncJobRunner) -> dict[str, object]:
@@ -154,3 +156,33 @@ def test_marks_incomplete_persisted_job_as_failed(tmp_path) -> None:
     assert snapshot["activeJob"] is None
     assert snapshot["tasks"]["D"]["status"] == "failed"
     assert "服务重启" in snapshot["tasks"]["D"]["output"]
+
+
+def test_restore_does_not_duplicate_script_history(tmp_path) -> None:
+    state_path = tmp_path / "sync-state.json"
+    history = SyncHistoryStore(tmp_path / ".sync-history.json")
+    started_at = datetime.now(UTC).isoformat()
+    history.add_completed(
+        record_id="script-f-run",
+        task="F",
+        started_at=started_at,
+        finished_at=started_at,
+        result="succeeded",
+        method="dialog",
+    )
+    sync_jobs.write_json_object(
+        state_path,
+        {"tasks": {"F": {
+            "status": "succeeded",
+            "startedAt": started_at,
+            "finishedAt": started_at,
+            "lastSucceededAt": started_at,
+        }}},
+    )
+
+    for _ in range(2):
+        runner = sync_jobs.SyncJobRunner(
+            lock_path=tmp_path / "sync.lock",
+            state_path=state_path,
+        )
+        assert len(runner.history("F")) == 1

@@ -71,3 +71,9 @@ def test_returns_only_last_seven_days_in_descending_order(tmp_path) -> None:
         recent_times[1].isoformat(),
         recent_times[0].isoformat(),
     ]
+
+
+def test_records_script_f_collection_scope(tmp_path) -> None:
+    store = SyncHistoryStore(tmp_path / "history.json")
+    run_tracked_sync("F", lambda: None, store=store, collection_scope="nav_only")
+    assert store.recent("F")[0]["collectionScope"] == "nav_only"

@@ -60,6 +60,18 @@ def _optional_option_value(
     return _option_value(options, option_id, expected_type)
 
 
+def _snapshot_option_value(
+    options: dict[int, ContentOption],
+    option_id: int | None,
+    expected_type: str,
+    saved_value: str | None,
+) -> str | None:
+    option = options.get(option_id) if option_id is not None else None
+    if option is not None and option.option_type == expected_type:
+        return option.value
+    return saved_value
+
+
 def _accounts_and_positions(session: Session) -> tuple[list[AssetAccount], list[AssetPosition]]:
     accounts = list(
         session.scalars(
@@ -264,6 +276,7 @@ def save_asset_snapshot(session: Session, payload: AssetSnapshotPayload) -> Asse
             select(AssetAccount).where(AssetAccount.user_id == SINGLE_USER_ID)
         )
     }
+    options = _asset_options(session)
     snapshot = session.scalar(
         select(AssetSnapshot).where(
             AssetSnapshot.user_id == SINGLE_USER_ID,
@@ -301,18 +314,26 @@ def save_asset_snapshot(session: Session, payload: AssetSnapshotPayload) -> Asse
                 amount_cny=item.amount * item.fx_rate,
                 expected_annual_rate=item.expected_annual_rate,
                 position_name=position.name,
-                asset_class=position.asset_class,
+                asset_class=_snapshot_option_value(
+                    options, position.asset_class_option_id, "asset_class", position.asset_class
+                ),
                 asset_class_option_id=position.asset_class_option_id,
-                purpose=position.purpose,
+                purpose=_snapshot_option_value(
+                    options, position.purpose_option_id, "asset_purpose", position.purpose
+                ),
                 purpose_option_id=position.purpose_option_id,
-                risk_level=position.risk_level,
+                risk_level=_snapshot_option_value(
+                    options, position.risk_option_id, "asset_risk", position.risk_level
+                ),
                 risk_option_id=position.risk_option_id,
                 is_investable=position.is_investable,
                 position_sort_order=position.sort_order,
                 account_name=account.name,
                 account_region=account.region,
                 account_currency=account.currency,
-                account_asset_category=account.asset_category,
+                account_asset_category=_snapshot_option_value(
+                    options, account.asset_category_option_id, "asset_category", account.asset_category
+                ),
                 account_asset_category_option_id=account.asset_category_option_id,
                 account_target_amount=account.target_amount,
                 account_sort_order=account.sort_order,
@@ -458,11 +479,17 @@ def get_asset_dashboard(session: Session, snapshot_id: int | None = None) -> Ass
                 AssetDashboardPosition(
                     id=position.id,
                     name=item.position_name,
-                    asset_class=item.asset_class,
+                    asset_class=_snapshot_option_value(
+                        options, item.asset_class_option_id, "asset_class", item.asset_class
+                    ),
                     asset_class_option_id=item.asset_class_option_id,
-                    purpose=item.purpose,
+                    purpose=_snapshot_option_value(
+                        options, item.purpose_option_id, "asset_purpose", item.purpose
+                    ),
                     purpose_option_id=item.purpose_option_id,
-                    risk_level=item.risk_level,
+                    risk_level=_snapshot_option_value(
+                        options, item.risk_option_id, "asset_risk", item.risk_level
+                    ),
                     risk_option_id=item.risk_option_id,
                     is_investable=item.is_investable,
                     sort_order=item.position_sort_order,
@@ -482,7 +509,12 @@ def get_asset_dashboard(session: Session, snapshot_id: int | None = None) -> Ass
                     name=account_item.account_name,
                     region=account_item.account_region,
                     currency=account_item.account_currency,
-                    asset_category=account_item.account_asset_category,
+                    asset_category=_snapshot_option_value(
+                        options,
+                        account_item.account_asset_category_option_id,
+                        "asset_category",
+                        account_item.account_asset_category,
+                    ),
                     asset_category_option_id=account_item.account_asset_category_option_id,
                     target_amount=(
                         float(account_item.account_target_amount)

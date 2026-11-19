@@ -16,6 +16,7 @@ from app.sync_runtime import read_json_object, write_json_object
 SyncTaskKey = Literal["all", "A", "B", "C", "D", "E", "F"]
 SyncExecutionMethod = Literal["scheduled", "dialog", "terminal"]
 SyncExecutionResult = Literal["succeeded", "failed", "stopped"]
+SyncCollectionScope = Literal["full", "nav_only"]
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_HISTORY_PATH = BACKEND_DIR / ".sync-history.json"
@@ -83,6 +84,7 @@ class SyncHistoryStore:
         self,
         task: SyncTaskKey,
         method: SyncExecutionMethod,
+        collection_scope: SyncCollectionScope | None = None,
     ) -> str:
         record_id = uuid4().hex
 
@@ -95,6 +97,7 @@ class SyncHistoryStore:
                     "finishedAt": None,
                     "result": None,
                     "method": method,
+                    "collectionScope": collection_scope,
                     "pid": os.getpid(),
                 }
             )
@@ -153,6 +156,7 @@ class SyncHistoryStore:
                     "time": record.get("startedAt"),
                     "result": record.get("result"),
                     "method": record.get("method"),
+                    "collectionScope": record.get("collectionScope"),
                 }
                 for record in records
                 if record.get("task") == task
@@ -182,9 +186,10 @@ def run_tracked_sync(
     callback: Callable[[], _T],
     *,
     store: SyncHistoryStore | None = None,
+    collection_scope: SyncCollectionScope | None = None,
 ) -> _T:
     store = store or SyncHistoryStore()
-    record_id = store.start(task, execution_method())
+    record_id = store.start(task, execution_method(), collection_scope)
     finished = False
 
     def finish(result: SyncExecutionResult) -> None:

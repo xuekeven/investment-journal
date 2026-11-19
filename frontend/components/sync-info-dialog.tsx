@@ -128,12 +128,13 @@ function SyncHistoryDialog({
           ) : items.length === 0 ? (
             <p className="sync-history-state">最近 7 天暂无执行记录。</p>
           ) : (
-            <table className="sync-history-table">
+            <table className={`sync-history-table${task === "F" ? " has-collection-scope" : ""}`}>
               <thead>
                 <tr>
                   <th>时间</th>
                   <th>结果</th>
                   <th>方式</th>
+                  {task === "F" && <th>采集范围</th>}
                 </tr>
               </thead>
               <tbody>
@@ -146,6 +147,9 @@ function SyncHistoryDialog({
                       </span>
                     </td>
                     <td>{HISTORY_METHOD_LABELS[item.method]}</td>
+                    {task === "F" && (
+                      <td>{item.collectionScope === "full" ? "全部采集" : item.collectionScope === "nav_only" ? "仅净值采集" : "未记录"}</td>
+                    )}
                   </tr>
                 ))}
               </tbody>

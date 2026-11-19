@@ -1,4 +1,5 @@
 import argparse
+import sys
 
 from app.sync.csrc_funds import run_details_sync
 from app.sync_history import run_tracked_sync
@@ -60,4 +61,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tracked_sync("F", main)
+    run_tracked_sync(
+        "F",
+        main,
+        collection_scope="nav_only" if "--nav-only" in sys.argv[1:] else "full",
+    )

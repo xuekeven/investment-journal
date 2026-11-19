@@ -48,6 +48,7 @@ export type SyncHistoryItem = {
   time: string;
   result: "succeeded" | "failed" | "stopped";
   method: "scheduled" | "dialog" | "terminal";
+  collectionScope?: "full" | "nav_only" | null;
 };
 export type SyncHistoryResponse = {
   items: SyncHistoryItem[];

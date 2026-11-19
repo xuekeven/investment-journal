@@ -84,7 +84,7 @@ Home Server 上的后端连接同一个数据库，但使用本机回环地址�
 DATABASE_URL=postgresql+psycopg://username:password@127.0.0.1:5432/index_fund_comparator
 IFC_DATA_MODE=database
 IFC_CORS_ORIGINS=http://YOUR_SERVER_IP:6006
-IFC_WEWORK_RELAY_URL=http://aliserver.tailed5977.ts.net:5001
+IFC_WEWORK_RELAY_URL=http://txserver.tailed5977.ts.net:5001
 IFC_WEWORK_RELAY_API_KEY=与-wework-send-一致的-RELAY_API_KEY
 ```
 

@@ -119,13 +119,13 @@ function comparisonByLabel(items: AssetBreakdownItem[] = []) {
 
 function buildAssetBreakdown(
   dashboard: AssetDashboard,
-  field: "assetClass" | "purpose" | "riskLevel",
+  field: "assetCategory" | "assetClass" | "purpose" | "riskLevel",
 ): AssetBreakdownItem[] {
   const amounts = new Map<string, number>();
   dashboard.accounts.forEach((account) => {
     account.positions.forEach((position) => {
       if (!position.isInvestable) return;
-      const label = position[field] || "未知";
+      const label = (field === "assetCategory" ? account.assetCategory : position[field]) || "未知";
       amounts.set(label, (amounts.get(label) ?? 0) + position.amountCny);
     });
   });
@@ -145,13 +145,19 @@ function buildAssetBreakdown(
     });
 }
 
-function AssetClassBreakdownCard({
+function AssetBreakdownCard({
+  title,
+  columns = 3,
+  className = "",
   items,
   comparisonItems = [],
   compareMode = false,
   comparisonLabel,
   currentLabel,
 }: {
+  title: string;
+  columns?: number;
+  className?: string;
   items: AssetBreakdownItem[];
   comparisonItems?: AssetBreakdownItem[];
   compareMode?: boolean;
@@ -160,32 +166,53 @@ function AssetClassBreakdownCard({
 }) {
   const previous = comparisonByLabel(comparisonItems);
   const visibleItems = compareMode ? items.slice(0, 5) : items;
-  const columnSize = Math.ceil(visibleItems.length / 3);
+  const columnSize = Math.ceil(visibleItems.length / columns);
   const itemColumns = compareMode
     ? [visibleItems]
-    : Array.from({ length: 3 }, (_, index) => visibleItems.slice(index * columnSize, (index + 1) * columnSize))
+    : Array.from({ length: columns }, (_, index) => visibleItems.slice(index * columnSize, (index + 1) * columnSize))
       .filter((column) => column.length);
   return (
-    <article className="asset-card asset-breakdown-card asset-class-breakdown-card">
-      <header><h2>投资品种</h2></header>
+    <article className={`asset-card asset-breakdown-card ${className}`}>
+      <header><h2>{title}</h2></header>
       <div className="asset-breakdown-list">
         {visibleItems.length ? itemColumns.map((column, columnIndex) => <div className="asset-breakdown-column" key={columnIndex}>{column.map((item) => {
           const previousItem = previous.get(item.label);
           const percentDelta = item.percent - (previousItem?.percent ?? 0);
           return (
             <div className={`asset-breakdown-row ${compareMode ? "comparing" : ""} ${item.amount < 0 ? "negative" : ""}`} key={item.label}>
-              <div className="asset-breakdown-label"><strong>{item.label}</strong><span>{formatAmount(item.amount)} 万元{compareMode && previousItem ? ` · 基准 ${formatAmount(previousItem.amount)}` : ""}</span></div>
-              {compareMode ? <div className="asset-breakdown-paired">
+              <div className="asset-breakdown-label">
+                <strong>{item.label}</strong>
+                {compareMode
+                  ? <span>{formatAmount(item.amount)} 万元{previousItem ? ` · 基准 ${formatAmount(previousItem.amount)}` : ""}</span>
+                  : <div className="asset-breakdown-meta">
+                    <span>{formatAmount(item.amount)} 万元</span>
+                    <div className="asset-breakdown-percents">
+                      <span><small>占比</small><strong>{item.percent.toFixed(1)}%</strong></span>
+                      <span><small>变化</small><strong className={previousItem ? percentDelta >= 0 ? "up" : "down" : ""}>{previousItem ? formatSigned(percentDelta, "%") : "—"}</strong></span>
+                    </div>
+                  </div>}
+              </div>
+              {compareMode && <div className="asset-breakdown-paired">
                 <div><b>{comparisonLabel}</b><span><i style={{ width: `${Math.min(Math.abs(previousItem?.percent ?? 0), 100)}%` }} /></span><em>{(previousItem?.percent ?? 0).toFixed(1)}%</em></div>
                 <div><b>{currentLabel}</b><span><i className="current" style={{ width: `${Math.min(Math.abs(item.percent), 100)}%` }} /></span><em>{item.percent.toFixed(1)}%</em></div>
-              </div> : <div className="asset-breakdown-track"><span style={{ width: `${Math.min(Math.abs(item.percent), 100)}%` }} /></div>}
-              <b>{!compareMode && `${item.percent.toFixed(1)}%`}{previousItem && <small className={percentDelta >= 0 ? "up" : "down"}>{formatSigned(percentDelta, "%")}</small>}</b>
+              </div>}
+              {compareMode && <b>{item.percent.toFixed(1)}%{previousItem && <small className={percentDelta >= 0 ? "up" : "down"}>{formatSigned(percentDelta, "%")}</small>}</b>}
             </div>
           );
         })}</div>) : <div className="asset-breakdown-empty">暂无统计数据</div>}
       </div>
     </article>
   );
+}
+
+const ASSET_CATEGORY_COLORS = ["#128052", "#d2a24b", "#70ad8c", "#477f9a", "#8c72ad", "#c47a68"];
+const EMPTY_COLOR_MAP = new Map<string, string>();
+
+function AssetCategoryPieCard({ items, comparisonItems = [] }: { items: AssetBreakdownItem[]; comparisonItems?: AssetBreakdownItem[] }) {
+  return <article className="asset-card asset-breakdown-card asset-category-breakdown-card">
+    <header><h2>资产类别</h2></header>
+    <PurposePie items={items} comparisonItems={comparisonItems} colors={ASSET_CATEGORY_COLORS} colorByLabel={EMPTY_COLOR_MAP} ariaLabel="资产类别占比饼状图" compact category />
+  </article>;
 }
 
 const PURPOSE_COLORS = ["#128052", "#70ad8c", "#d2a24b"];
@@ -195,12 +222,12 @@ const PURPOSE_COLOR_BY_LABEL = new Map([
   ["中期稳健", PURPOSE_COLORS[2]],
 ]);
 
-function PurposePie({ items, comparisonItems = [], label, compact = false }: { items: AssetBreakdownItem[]; comparisonItems?: AssetBreakdownItem[]; label?: string | null; compact?: boolean }) {
+function PurposePie({ items, comparisonItems = [], label, compact = false, category = false, colors = PURPOSE_COLORS, colorByLabel = PURPOSE_COLOR_BY_LABEL, ariaLabel = "资金用途占比饼状图" }: { items: AssetBreakdownItem[]; comparisonItems?: AssetBreakdownItem[]; label?: string | null; compact?: boolean; category?: boolean; colors?: string[]; colorByLabel?: ReadonlyMap<string, string>; ariaLabel?: string }) {
   const chartItems = items.filter((item) => item.amount > 0);
   const previous = comparisonByLabel(comparisonItems);
   const positiveTotal = chartItems.reduce((total, item) => total + item.amount, 0);
   const centerX = 260;
-  const centerY = 150;
+  const centerY = 180;
   const radius = compact ? 78 : 90;
   const pointAt = (angle: number, distance: number) => {
     const radians = angle * Math.PI / 180;
@@ -217,25 +244,32 @@ function PurposePie({ items, comparisonItems = [], label, compact = false }: { i
     const end = pointAt(endAngle, radius);
     const middleAngle = (startAngle + endAngle) / 2;
     const bend = pointAt(middleAngle, radius + (compact ? 18 : 20));
-    const isRight = Math.cos(middleAngle * Math.PI / 180) >= 0;
+    const isRight = category && item.label === "现金" || !category && item.label === "短期日用"
+      ? true
+      : Math.cos(middleAngle * Math.PI / 180) >= 0;
     const lineEnd = {
-      x: isRight ? 388 : 132,
+      x: isRight ? 368 : 132,
       y: bend.y,
     };
     return {
       item,
-      color: PURPOSE_COLOR_BY_LABEL.get(item.label) ?? PURPOSE_COLORS[index % PURPOSE_COLORS.length],
-      path: `M ${centerX} ${centerY} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${endAngle - startAngle > 180 ? 1 : 0} 1 ${end.x} ${end.y} Z`,
-      edge: pointAt(middleAngle, radius),
+      color: colorByLabel.get(item.label) ?? colors[index % colors.length],
+      path: endAngle - startAngle >= 359.999
+        ? `M ${centerX} ${centerY - radius} A ${radius} ${radius} 0 1 1 ${centerX} ${centerY + radius} A ${radius} ${radius} 0 1 1 ${centerX} ${centerY - radius} Z`
+        : `M ${centerX} ${centerY} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${endAngle - startAngle > 180 ? 1 : 0} 1 ${end.x} ${end.y} Z`,
+      edge: category && item.label === "现金" || !category && item.label === "短期日用"
+        ? pointAt(-90, radius)
+        : pointAt(middleAngle, radius),
       bend,
       lineEnd,
       isRight,
     };
   });
   const labelYByName = new Map<string, number>();
-  const labelMinimumY = 46;
-  const labelMaximumY = 238;
-  const preferredGap = 64;
+  const labelMinimumY = 40;
+  const labelMaximumY = 320;
+  const preferredGap = 140;
+  const elbowXByName = new Map<string, number>();
   [false, true].forEach((isRight) => {
     const sameSide = slices
       .filter((slice) => slice.isRight === isRight)
@@ -244,25 +278,45 @@ function PurposePie({ items, comparisonItems = [], label, compact = false }: { i
       ? Math.min(preferredGap, (labelMaximumY - labelMinimumY) / (sameSide.length - 1))
       : 0;
     sameSide.forEach((slice, rank) => {
-      const minimumY = labelMinimumY + rank * effectiveGap;
-      const maximumY = labelMaximumY - (sameSide.length - rank - 1) * effectiveGap;
-      labelYByName.set(slice.item.label, Math.max(minimumY, Math.min(maximumY, slice.bend.y)));
+      const spreadY = centerY - (sameSide.length - 1) * effectiveGap / 2 + rank * effectiveGap;
+      const labelY = category && (slice.item.label === "现金" || slice.item.label === "股票" || slice.item.label.includes("代销"))
+        ? slice.edge.y
+        : !category && (slice.item.label === "长期投资" || slice.item.label === "短期日用")
+          ? slice.edge.y
+          : category && slice.item.label.includes("直销")
+            ? Math.max(slice.edge.y + 24, 280)
+          : sameSide.length === 2 && chartItems.length <= 3
+            ? rank === 0 ? Math.min(slice.edge.y, 100) : Math.max(slice.edge.y, 210)
+            : spreadY;
+      labelYByName.set(
+        slice.item.label,
+        labelY,
+      );
+      elbowXByName.set(
+        slice.item.label,
+        centerX + (isRight ? 1 : -1) * (radius + 22 + rank * 10),
+      );
     });
   });
   const positionedSlices = slices.map((slice) => {
-    return { ...slice, lineEnd: { ...slice.lineEnd, y: labelYByName.get(slice.item.label) ?? slice.bend.y } };
+    return {
+      ...slice,
+      elbowX: elbowXByName.get(slice.item.label) ?? centerX + (slice.isRight ? radius + 22 : -(radius + 22)),
+      lineEnd: { ...slice.lineEnd, y: labelYByName.get(slice.item.label) ?? slice.bend.y },
+    };
   });
 
   return positionedSlices.length ? <div className="asset-purpose-pie-panel">
       {label && <strong className="asset-purpose-period">{label}</strong>}
       <div className="asset-purpose-breakdown">
-        <svg className="asset-purpose-pie-chart" viewBox="0 0 520 285" role="img" aria-label="资金用途占比饼状图">
+        <svg className="asset-purpose-pie-chart" viewBox="0 0 520 360" role="img" aria-label={ariaLabel}>
           {positionedSlices.map(({ item, color, path }) => <path key={item.label} d={path} fill={color} className="asset-purpose-slice"><title>{item.label}：{formatAmount(item.amount)} 万元，占可支配资产 {item.percent.toFixed(1)}%</title></path>)}
-          {positionedSlices.map(({ item, color, edge, lineEnd, isRight }) => {
+          {positionedSlices.map(({ item, color, edge, elbowX, lineEnd, isRight }) => {
             const textX = lineEnd.x + (isRight ? 8 : -8);
             const labelY = lineEnd.y - 3;
-            const elbowX = centerX + (isRight ? radius + 20 : -(radius + 20));
-            const leaderPoints = `${edge.x},${edge.y} ${elbowX},${lineEnd.y} ${lineEnd.x},${lineEnd.y}`;
+            const leaderPoints = Math.abs(edge.y - lineEnd.y) < 0.5
+              ? `${edge.x},${edge.y} ${lineEnd.x},${lineEnd.y}`
+              : `${edge.x},${edge.y} ${elbowX},${edge.y} ${elbowX},${lineEnd.y} ${lineEnd.x},${lineEnd.y}`;
             return <g key={`${item.label}-label`}>
               <polyline points={leaderPoints} stroke={color} className="asset-purpose-leader" />
               <text x={textX} y={labelY} textAnchor={isRight ? "start" : "end"} className="asset-purpose-label">
@@ -900,6 +954,7 @@ export function AssetManagement() {
   const [recordMode, setRecordMode] = useState<"create" | "edit" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [holdingSearch, setHoldingSearch] = useState("");
+  const [assetCategoryFilter, setAssetCategoryFilter] = useState("全部类别");
   const [assetClassFilter, setAssetClassFilter] = useState("全部品种");
   const [purposeFilter, setPurposeFilter] = useState("全部用途");
   const [riskFilter, setRiskFilter] = useState("全部风险");
@@ -975,6 +1030,10 @@ export function AssetManagement() {
     (item) => Math.abs(item.deviationPercent) >= item.warningThreshold,
   ) ?? [], [dashboard]);
 
+  const assetCategoryOptions = useMemo(() => Array.from(new Set(
+    dashboard?.accounts.map((account) => account.assetCategory) ?? [],
+  )).sort((left, right) => left.localeCompare(right, "zh-CN")), [dashboard]);
+
   const assetClassOptions = useMemo(() => Array.from(new Set(
     dashboard?.accounts.flatMap((account) => account.positions.map((position) => position.assetClass)) ?? [],
   )).sort((left, right) => left.localeCompare(right, "zh-CN")), [dashboard]);
@@ -982,6 +1041,7 @@ export function AssetManagement() {
   const filteredAccounts = useMemo(() => {
     const keyword = holdingSearch.trim().toLocaleLowerCase("zh-CN");
     return dashboard?.accounts
+      .filter((account) => assetCategoryFilter === "全部类别" || account.assetCategory === assetCategoryFilter)
       .map((account) => ({
         ...account,
         positions: account.positions.filter((position) => {
@@ -994,9 +1054,10 @@ export function AssetManagement() {
         }),
       }))
       .filter((account) => account.positions.length > 0) ?? [];
-  }, [assetClassFilter, dashboard, holdingSearch, purposeFilter, riskFilter]);
+  }, [assetCategoryFilter, assetClassFilter, dashboard, holdingSearch, purposeFilter, riskFilter]);
 
   const filtersActive = Boolean(holdingSearch)
+    || assetCategoryFilter !== "全部类别"
     || assetClassFilter !== "全部品种"
     || purposeFilter !== "全部用途"
     || riskFilter !== "全部风险";
@@ -1020,8 +1081,10 @@ export function AssetManagement() {
     ["境内资产", dashboard.summary.domesticAssets, "domestic"],
     ["境外资产", dashboard.summary.overseasAssets, "overseas"],
   ] as const;
+  const assetCategoryBreakdown = buildAssetBreakdown(dashboard, "assetCategory");
   const assetClassBreakdown = buildAssetBreakdown(dashboard, "assetClass");
   const purposeBreakdown = buildAssetBreakdown(dashboard, "purpose");
+  const referenceAssetCategoryBreakdown = activeReferenceDashboard ? buildAssetBreakdown(activeReferenceDashboard, "assetCategory") : [];
   const referenceAssetClassBreakdown = activeReferenceDashboard ? buildAssetBreakdown(activeReferenceDashboard, "assetClass") : [];
   const referencePurposeBreakdown = activeReferenceDashboard ? buildAssetBreakdown(activeReferenceDashboard, "purpose") : [];
   const referenceValues = activeReferenceDashboard ? [
@@ -1059,11 +1122,12 @@ export function AssetManagement() {
           {recordMode ? <RecordDialog dashboard={dashboard} mode={recordMode} onClose={() => setRecordMode(null)} onSaved={(value) => { setDashboard(value); setRecordMode(null); }} /> : <>
             <div className="asset-holdings-filters">
               <label className="search-box asset-holdings-search"><SearchIcon /><input value={holdingSearch} onChange={(event) => setHoldingSearch(event.target.value)} placeholder="搜索账户或投资品种" aria-label="搜索账户或投资品种" />{holdingSearch && <button type="button" onClick={() => setHoldingSearch("")} aria-label="清空搜索"><CloseIcon /></button>}</label>
+              <AssetSelect id="asset-category-filter" label="类别" value={assetCategoryFilter} options={["全部类别", ...assetCategoryOptions]} onChange={setAssetCategoryFilter} />
               <AssetSelect id="asset-class-filter" label="品种" value={assetClassFilter} options={["全部品种", ...assetClassOptions]} onChange={setAssetClassFilter} className="asset-class-filter" />
               <AssetSelect id="asset-risk-filter" label="风险" value={riskFilter} options={["全部风险", "--", ...RISKS]} onChange={setRiskFilter} />
               <AssetSelect id="asset-purpose-filter" label="用途" value={purposeFilter} options={["全部用途", "--", ...PURPOSES]} onChange={setPurposeFilter} />
               <span className="asset-filter-count">{filteredPositionCount} 项</span>
-              {filtersActive && <button type="button" onClick={() => { setHoldingSearch(""); setAssetClassFilter("全部品种"); setPurposeFilter("全部用途"); setRiskFilter("全部风险"); }}>重置</button>}
+              {filtersActive && <button type="button" onClick={() => { setHoldingSearch(""); setAssetCategoryFilter("全部类别"); setAssetClassFilter("全部品种"); setPurposeFilter("全部用途"); setRiskFilter("全部风险"); }}>重置</button>}
             </div>
             <div className="asset-region-tables">
               {accountTables.map((group) => (
@@ -1131,7 +1195,8 @@ export function AssetManagement() {
         </article>
       </section>
       <section className="asset-breakdown-grid">
-        <AssetClassBreakdownCard items={assetClassBreakdown} comparisonItems={referenceAssetClassBreakdown} />
+        <AssetCategoryPieCard items={assetCategoryBreakdown} comparisonItems={referenceAssetCategoryBreakdown} />
+        <AssetBreakdownCard title="投资品种" columns={3} className="asset-class-breakdown-card" items={assetClassBreakdown} comparisonItems={referenceAssetClassBreakdown} />
       </section>
       </div>
       {comparisonOpen && <AssetComparisonDialog dashboard={dashboard} onClose={() => setComparisonOpen(false)} />}
