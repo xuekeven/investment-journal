@@ -95,6 +95,16 @@ class IndexFamily(Base, TimestampMixin, ProvenanceMixin):
     )
 
 
+class IndexCollectionSetting(Base):
+    __tablename__ = "index_collection_setting"
+
+    family_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    on_exchange: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    off_exchange: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    keywords: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+
+
 class IndexDefinition(Base, TimestampMixin, ProvenanceMixin):
     __tablename__ = "index_definition"
 

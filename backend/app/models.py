@@ -126,6 +126,19 @@ class IndexSummary(ApiModel):
     status: DataStatus = DataStatus.SAMPLE
 
 
+class IndexCollectionItem(ApiModel):
+    id: str
+    name: str
+    order: int = 0
+    on_exchange: bool = True
+    off_exchange: bool = True
+    keywords: str = Field(default="", max_length=200)
+
+
+class IndexCollectionConfig(ApiModel):
+    items: list[IndexCollectionItem]
+
+
 class MetricValue(ApiModel):
     period: str
     value: float | None = None

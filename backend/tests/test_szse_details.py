@@ -21,6 +21,11 @@ def test_eid_nav_query_and_parser_use_exact_etf_code() -> None:
                 {
                     "code": "159513",
                     "valuationDate": "2026-08-20",
+                    "shareNetValue": "",
+                },
+                {
+                    "code": "159513",
+                    "valuationDate": "2026-08-20",
                     "shareNetValue": "1.6496",
                 },
                 {

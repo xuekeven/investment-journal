@@ -1,7 +1,9 @@
 import type { FundComparisonRow } from "./types";
 
 const SSE_CATEGORY_BY_INDEX: Record<string, string> = {
+  "csi-300": "F112",
   "csi-500": "F112",
+  "gold": "F141",
   "sp-500": "F131",
   "nasdaq-100": "F131",
   "other-qdii": "F131",

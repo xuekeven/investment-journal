@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_session_factory
+from app.index_settings import get_index_settings, matches_keywords
 from app.limit_notifications import dispatch_pending_notifications
 from app.database_models import (
     CalculatedMetric,
@@ -46,7 +47,7 @@ EID_NAV_URL = "http://eid.csrc.gov.cn/fund/disclose/getPublicFundJZInfoMore.do"
 EID_NAV_LOOKBACK_DAYS = 15
 EID_NAV_PAGE_SIZE = 500
 SSE_SNAPSHOT_SELECT = "name,last,chg_rate,change,open,prev_close,high,low,volume,amount"
-TARGET_FAMILY_IDS = tuple(target.family_id for target in TARGETS) + ("other-qdii",)
+TARGET_FAMILY_IDS = tuple(target.family_id for target in TARGETS) + ("gold", "other-qdii")
 RETURN_CALCULATION_VERSION = "sse-eid-official-nav-simple-return-v1"
 RETURN_METRIC_CODES = (
     "return_1m",
@@ -204,7 +205,9 @@ def parse_eid_nav_report(payload: Any, ticker: str) -> list[SseNavRecord]:
         except ValueError as exc:
             raise RuntimeError(f"Invalid EID NAV date for {ticker}") from exc
         unit_nav = decimal_or_none(row.get("shareNetValue"))
-        if unit_nav is None or unit_nav <= 0:
+        if unit_nav is None:
+            continue
+        if unit_nav <= 0:
             raise RuntimeError(f"Invalid EID NAV value for {ticker} on {nav_date}")
         records[nav_date] = SseNavRecord(ticker, nav_date, unit_nav)
     if not records:
@@ -479,6 +482,10 @@ def run_sync(*, dry_run: bool = False, family_id: str | None = None) -> tuple[in
     with get_session_factory()() as session, httpx.Client(
         trust_env=False, timeout=30, headers=headers
     ) as client:
+        config = get_index_settings(session)
+        allowed_families = [item.id for item in config.items if item.on_exchange]
+        if not allowed_families or (family_id is not None and family_id not in allowed_families):
+            return 0, []
         statement = (
             select(
                 FundListing,
@@ -486,6 +493,9 @@ def run_sync(*, dry_run: bool = False, family_id: str | None = None) -> tuple[in
                 FundProduct.id.label("product_id"),
                 FundProduct.exact_benchmark_id.label("index_definition_id"),
                 FundProduct.investment_scopes,
+                FundProduct.name.label("product_name"),
+                IndexDefinition.family_id.label("family_id"),
+                IndexDefinition.name.label("index_name"),
             )
             .join(
                 FundShareClass,
@@ -501,20 +511,26 @@ def run_sync(*, dry_run: bool = False, family_id: str | None = None) -> tuple[in
                 FundListing.status == "listed",
                 FundShareClass.status == "active",
                 FundProduct.status == "active",
-                IndexDefinition.family_id.in_(TARGET_FAMILY_IDS),
+                IndexDefinition.family_id.in_(allowed_families),
             )
             .order_by(FundListing.ticker)
         )
         if family_id is not None:
             statement = statement.where(IndexDefinition.family_id == family_id)
-        rows = session.execute(statement).all()
-        if not rows:
+        stored_rows = session.execute(statement).all()
+        if not stored_rows:
             raise RuntimeError("No active target SSE listings found; run script A first")
+        rows = [
+            row for row in stored_rows
+            if matches_keywords(config, row.family_id, f"{row.product_name} {row.index_name}")
+        ]
+        if not rows:
+            return 0, []
 
         trade_dates: set[date] = set()
         synced = 0
         failures: list[str] = []
-        for listing, share_id, product_id, index_definition_id, investment_scopes in rows:
+        for listing, share_id, product_id, index_definition_id, investment_scopes, _, _, _ in rows:
             try:
                 detail_url = (
                     listing.source_url

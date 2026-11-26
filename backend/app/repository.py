@@ -877,10 +877,12 @@ class PostgresFundRepository(FundRepository):
                 .where(IndexFamily.status == "active")
                 .order_by(
                     case(
-                        (IndexFamily.id == "csi-500", 1),
-                        (IndexFamily.id == "sp-500", 2),
-                        (IndexFamily.id == "nasdaq-100", 3),
-                        (IndexFamily.id == "other-qdii", 4),
+                        (IndexFamily.id == "csi-300", 1),
+                        (IndexFamily.id == "csi-500", 2),
+                        (IndexFamily.id == "gold", 3),
+                        (IndexFamily.id == "sp-500", 4),
+                        (IndexFamily.id == "nasdaq-100", 5),
+                        (IndexFamily.id == "other-qdii", 6),
                         else_=99,
                     )
                 )

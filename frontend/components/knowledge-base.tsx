@@ -99,6 +99,7 @@ export function KnowledgeBase() {
   const [articles, setArticles] = useState<KnowledgeArticle[]>([]);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [query, setQuery] = useState("");
+  const [mobileCatalogOpen, setMobileCatalogOpen] = useState(false);
   const [editing, setEditing] = useState<KnowledgeArticle | "new" | null>(null);
   const [inlineBodyDraft, setInlineBodyDraft] = useState<{
     articleId: number;
@@ -118,11 +119,32 @@ export function KnowledgeBase() {
   const [dropTarget, setDropTarget] = useState<DropTarget>(null);
   const [error, setError] = useState<string | null>(null);
   const readerRef = useRef<HTMLElement>(null);
+  const catalogRef = useRef<HTMLElement>(null);
   const inlineBodyInputRef = useRef<HTMLTextAreaElement>(null);
   const inlineBodyScrollRatioRef = useRef(0);
   const restoreReaderScrollRef = useRef(false);
   const deleteConfirmRef = useRef<HTMLButtonElement>(null);
   const inlineBodyArticleId = inlineBodyDraft?.articleId ?? null;
+
+  useEffect(() => {
+    if (!mobileCatalogOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileCatalogOpen(false);
+      if (event.key !== "Tab") return;
+      const buttons = Array.from(catalogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])
+        .filter((button) => getComputedStyle(button).display !== "none");
+      if (buttons.length === 0) return;
+      if (event.shiftKey && document.activeElement === buttons[0]) {
+        event.preventDefault();
+        buttons[buttons.length - 1].focus();
+      } else if (!event.shiftKey && document.activeElement === buttons[buttons.length - 1]) {
+        event.preventDefault();
+        buttons[0].focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [mobileCatalogOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -519,6 +541,73 @@ export function KnowledgeBase() {
     event.dataTransfer.dropEffect = "move";
   }
 
+  const readerActions = activeArticle ? (
+    <div className="knowledge-reader-actions">
+      {inlineBodyDraft?.articleId !== activeArticle.id && (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => startEdit(activeArticle)}
+        >
+          编辑信息
+        </button>
+      )}
+      <button
+        className={inlineBodyDraft?.articleId === activeArticle.id ? "primary" : ""}
+        type="button"
+        disabled={saving}
+        onClick={() => {
+          if (inlineBodyDraft?.articleId === activeArticle.id) {
+            void saveInlineBody(activeArticle);
+          } else {
+            const reader = readerRef.current;
+            const maxScrollTop = reader
+              ? Math.max(0, reader.scrollHeight - reader.clientHeight)
+              : 0;
+            inlineBodyScrollRatioRef.current = reader && maxScrollTop > 0
+              ? reader.scrollTop / maxScrollTop
+              : 0;
+            setInlineBodyDraft({
+              articleId: activeArticle.id,
+              content: activeArticle.contentMarkdown,
+            });
+            setError(null);
+          }
+        }}
+      >
+        {inlineBodyDraft?.articleId === activeArticle.id
+          ? saving ? "保存中…" : "保存正文"
+          : "编辑正文"}
+      </button>
+      {inlineBodyDraft?.articleId === activeArticle.id && (
+        <button
+          className="cancel"
+          type="button"
+          disabled={saving}
+          onClick={() => {
+            rememberInlineBodyPosition();
+            setInlineBodyDraft(null);
+          }}
+        >
+          取消保存
+        </button>
+      )}
+      {inlineBodyDraft?.articleId !== activeArticle.id && (
+        <button
+          className="danger"
+          type="button"
+          disabled={saving}
+          onClick={() => {
+            setError(null);
+            setDeleteTarget(activeArticle);
+          }}
+        >
+          删除文章
+        </button>
+      )}
+    </div>
+  ) : null;
+
   return (
     <main className="knowledge-page">
       <section className="knowledge-workspace page-width" aria-labelledby="knowledge-title">
@@ -549,12 +638,14 @@ export function KnowledgeBase() {
         </div>
 
         <div className="knowledge-layout">
-          <aside className="knowledge-sidebar" aria-label="手册目录">
+          <aside ref={catalogRef} className={`knowledge-sidebar${mobileCatalogOpen ? " open" : ""}`} aria-label="手册目录" role={mobileCatalogOpen ? "dialog" : undefined} aria-modal={mobileCatalogOpen ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget) setMobileCatalogOpen(false); }}>
+            <div className="knowledge-directory-panel">
             <div className="knowledge-sidebar-summary">
               <span>主题目录</span>
               <strong>{filteredArticles.length}</strong>
+              <button className="knowledge-directory-toggle" type="button" aria-label={mobileCatalogOpen ? "关闭手册目录" : undefined} aria-expanded={mobileCatalogOpen} aria-controls="knowledge-mobile-catalog" onClick={() => setMobileCatalogOpen((current) => !current)}>{mobileCatalogOpen ? <CloseIcon /> : "选择文章"}</button>
             </div>
-            <div className="knowledge-catalog">
+            <div className="knowledge-catalog" id="knowledge-mobile-catalog">
               {groupedArticles.map(([category, items]) => (
                 <section
                   className={
@@ -651,6 +742,7 @@ export function KnowledgeBase() {
                             window.history.pushState(null, "", articleHash(article.id));
                           }
                           setInlineBodyDraft(null);
+                          setMobileCatalogOpen(false);
                           setExpandedCategories((current) => {
                             const next = new Set(current);
                             next.add(category);
@@ -683,6 +775,7 @@ export function KnowledgeBase() {
                 <p className="knowledge-empty-list">没有匹配的文章</p>
               )}
             </div>
+            </div>
           </aside>
 
           <div className="knowledge-reader-shell">
@@ -700,71 +793,9 @@ export function KnowledgeBase() {
               <>
                 <header className="knowledge-reader-head">
                   <h2>{activeArticle.title}</h2>
-                  <div className="knowledge-reader-actions">
-                    {inlineBodyDraft?.articleId !== activeArticle.id && (
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => startEdit(activeArticle)}
-                      >
-                        编辑信息
-                      </button>
-                    )}
-                    <button
-                      className={inlineBodyDraft?.articleId === activeArticle.id ? "primary" : ""}
-                      type="button"
-                      disabled={saving}
-                      onClick={() => {
-                        if (inlineBodyDraft?.articleId === activeArticle.id) {
-                          void saveInlineBody(activeArticle);
-                        } else {
-                          const reader = readerRef.current;
-                          const maxScrollTop = reader
-                            ? Math.max(0, reader.scrollHeight - reader.clientHeight)
-                            : 0;
-                          inlineBodyScrollRatioRef.current = reader && maxScrollTop > 0
-                            ? reader.scrollTop / maxScrollTop
-                            : 0;
-                          setInlineBodyDraft({
-                            articleId: activeArticle.id,
-                            content: activeArticle.contentMarkdown,
-                          });
-                          setError(null);
-                        }
-                      }}
-                    >
-                      {inlineBodyDraft?.articleId === activeArticle.id
-                        ? saving ? "保存中…" : "保存正文"
-                        : "编辑正文"}
-                    </button>
-                    {inlineBodyDraft?.articleId === activeArticle.id && (
-                      <button
-                        className="cancel"
-                        type="button"
-                        disabled={saving}
-                        onClick={() => {
-                          rememberInlineBodyPosition();
-                          setInlineBodyDraft(null);
-                        }}
-                      >
-                        取消保存
-                      </button>
-                    )}
-                    {inlineBodyDraft?.articleId !== activeArticle.id && (
-                      <button
-                        className="danger"
-                        type="button"
-                        disabled={saving}
-                        onClick={() => {
-                          setError(null);
-                          setDeleteTarget(activeArticle);
-                        }}
-                      >
-                        删除文章
-                      </button>
-                    )}
-                  </div>
+                  {readerActions}
                 </header>
+                <div className="knowledge-mobile-reader-actions">{readerActions}</div>
                 {error && editing === null && (
                   <p className="knowledge-error knowledge-reader-error" role="alert">{error}</p>
                 )}

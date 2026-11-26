@@ -111,6 +111,11 @@ def test_eid_nav_query_and_parser_use_formal_date_and_exact_code() -> None:
                 {
                     "code": "513500",
                     "valuationDate": "2026-09-03",
+                    "shareNetValue": "",
+                },
+                {
+                    "code": "513500",
+                    "valuationDate": "2026-09-03",
                     "shareNetValue": "2.4849",
                 },
                 {

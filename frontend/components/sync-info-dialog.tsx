@@ -37,6 +37,14 @@ function formatHistoryTime(value: string) {
   }).format(new Date(value));
 }
 
+function formatHistoryDuration(seconds: number | null) {
+  if (seconds === null || !Number.isFinite(seconds)) return "未记录";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+  return `${hours ? `${hours}小时` : ""}${minutes}分${remainingSeconds}秒`;
+}
+
 const HISTORY_RESULT_LABELS: Record<SyncHistoryItem["result"], string> = {
   succeeded: "成功",
   failed: "失败",
@@ -128,10 +136,12 @@ function SyncHistoryDialog({
           ) : items.length === 0 ? (
             <p className="sync-history-state">最近 7 天暂无执行记录。</p>
           ) : (
+            <>
             <table className={`sync-history-table${task === "F" ? " has-collection-scope" : ""}`}>
               <thead>
                 <tr>
                   <th>时间</th>
+                  <th>执行时长</th>
                   <th>结果</th>
                   <th>方式</th>
                   {task === "F" && <th>采集范围</th>}
@@ -141,6 +151,7 @@ function SyncHistoryDialog({
                 {items.map((item, index) => (
                   <tr key={`${item.time}-${item.method}-${index}`}>
                     <td>{formatHistoryTime(item.time)}</td>
+                    <td>{formatHistoryDuration(item.durationSeconds)}</td>
                     <td>
                       <span className={`sync-history-result ${item.result}`}>
                         {HISTORY_RESULT_LABELS[item.result]}
@@ -154,6 +165,15 @@ function SyncHistoryDialog({
                 ))}
               </tbody>
             </table>
+            <div className="sync-history-cards">
+              {items.map((item, index) => (
+                <article className="sync-history-card" key={`${item.time}-${item.method}-${index}`}>
+                  <div className="sync-history-card-head"><strong>{formatHistoryTime(item.time)}</strong><span className={`sync-history-result ${item.result}`}>{HISTORY_RESULT_LABELS[item.result]}</span></div>
+                  <dl><div><dt>执行时长</dt><dd>{formatHistoryDuration(item.durationSeconds)}</dd></div><div><dt>方式</dt><dd>{HISTORY_METHOD_LABELS[item.method]}</dd></div>{task === "F" && <div><dt>采集范围</dt><dd>{item.collectionScope === "full" ? "全部采集" : item.collectionScope === "nav_only" ? "仅净值采集" : "未记录"}</dd></div>}</dl>
+                </article>
+              ))}
+            </div>
+            </>
           )}
         </div>
       </div>
@@ -462,6 +482,24 @@ export function SyncInfoDialog({
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="sync-task-cards">
+                {row.tasks.map((task, taskIndex) => (
+                  <article className="sync-task-card" key={task.key}>
+                    <div className="sync-task-card-head"><strong>脚本 {task.key}</strong><span>{task.schedule}</span></div>
+                    <div className="sync-task-card-body">
+                      <span className="sync-task-card-label">数据来源与更新内容</span>
+                      {task.sources.map((source, index) => (
+                        <p key={`${task.key}-${index}`}>
+                          {(taskIndex === 0 || index === 0) && <strong className="sync-task-step">{taskIndex === 0 ? index === 0 ? "第一步：" : "第二步：" : "第三步："}</strong>}
+                          从 <a href={source.url} target="_blank" rel="noreferrer">{source.label}</a> {source.description}{taskIndex === 0 ? "。" : ""}
+                        </p>
+                      ))}
+                      {task.ending && <p>{task.ending}</p>}
+                    </div>
+                    <div className="sync-task-card-footer">{taskControl(task.key)}</div>
+                  </article>
+                ))}
               </div>
             </section>
           ))}

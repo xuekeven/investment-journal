@@ -12,6 +12,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.database import get_session_factory
+from app.index_settings import allows, get_index_settings, matches_keywords
+from app.models import IndexCollectionConfig
 from app.database_models import (
     FundListing,
     FundProduct,
@@ -52,6 +54,12 @@ class SseNavRecord:
 
 
 TARGETS = (
+    TargetIndex(
+        family_id="csi-300",
+        definition_id="csi-300-price-cny",
+        official_names=("沪深300指数",),
+        excluded_name_tokens=("增强", "指增", "低波", "等权", "质量", "价值", "成长", "红利", "现金流", "策略"),
+    ),
     TargetIndex(
         family_id="csi-500",
         definition_id="csi-500-price-cny",
@@ -115,6 +123,7 @@ def fetch_sse_funds() -> list[dict[str, Any]]:
 
 def classify(
     row: dict[str, Any], qdii_catalog: dict[str, str] | None = None,
+    config: IndexCollectionConfig | None = None,
 ) -> TargetIndex | None:
     index_name = str(row.get("INDEX_NAME") or "").strip()
     display_name = " ".join(
@@ -126,14 +135,31 @@ def classify(
             continue
         if any(token in display_name for token in target.excluded_name_tokens):
             continue
-        return target
+        if config is None or (allows(config, target.family_id, "场内") and matches_keywords(config, target.family_id, display_name)):
+            return target
+        return None
     code = str(row.get("FUND_CODE") or "").strip()
+    normalized_name = display_name.replace(" ", "").upper()
+    if (
+        code.startswith("518")
+        and "ETF" in normalized_name
+        and not any(token in normalized_name for token in ("黄金股", "黄金股票", "黄金产业", "黄金矿", "黄金主题"))
+        and any(token in normalized_name for token in ("黄金", "上海金", "金ETF"))
+    ):
+        return GOLD_TARGET if config is None or (allows(config, "gold", "场内") and matches_keywords(config, "gold", display_name)) else None
     catalog_name = (qdii_catalog or {}).get(code, "")
     if (
         "QDII" in display_name.upper() or catalog_name
     ) and "ETF" in f"{display_name} {catalog_name}".upper() and "LOF" not in catalog_name.upper():
-        return OTHER_QDII
+        return OTHER_QDII if config is None or (allows(config, "other-qdii", "场内") and matches_keywords(config, "other-qdii", f"{display_name} {catalog_name}")) else None
     return None
+
+
+GOLD_TARGET = TargetIndex(
+    family_id="gold",
+    definition_id="gold-spot-cny",
+    official_names=(),
+)
 
 
 def ensure_index_master_data(
@@ -141,7 +167,15 @@ def ensure_index_master_data(
 ) -> None:
     families = (
         {
+            "id": "csi-300", "name": "沪深300指数", "short_name": "沪深300",
+            "region": "中国内地", "currency": "人民币",
+        },
+        {
             "id": "csi-500", "name": "中证500指数", "short_name": "中证500",
+            "region": "中国内地", "currency": "人民币",
+        },
+        {
+            "id": "gold", "name": "黄金现货", "short_name": "黄金",
             "region": "中国内地", "currency": "人民币",
         },
         {
@@ -174,10 +208,22 @@ def ensure_index_master_data(
 
     definitions = (
         {
+            "id": "csi-300-price-cny", "family_id": "csi-300", "name": "沪深300价格指数",
+            "short_name": "沪深300", "provider": "中证指数有限公司", "region": "中国内地",
+            "currency": "人民币", "index_code": "000300/399300", "benchmark_type": "价格指数",
+            "exact_benchmark": "沪深300指数（000300/399300）",
+        },
+        {
             "id": "csi-500-price-cny", "family_id": "csi-500", "name": "中证500价格指数",
             "short_name": "中证500", "provider": "中证指数有限公司", "region": "中国内地",
             "currency": "人民币", "index_code": "000905/399905", "benchmark_type": "价格指数",
             "exact_benchmark": "中证500价格指数（000905/399905）",
+        },
+        {
+            "id": "gold-spot-cny", "family_id": "gold", "name": "黄金现货合约价格",
+            "short_name": "黄金", "provider": "上海黄金交易所", "region": "中国内地",
+            "currency": "人民币", "index_code": None, "benchmark_type": "自定义业绩基准",
+            "exact_benchmark": "黄金现货合约价格（具体合约以基金合同为准）",
         },
         {
             "id": "sp-500-price-cny", "family_id": "sp-500", "name": "标普500价格指数人民币折算口径",
@@ -203,7 +249,7 @@ def ensure_index_master_data(
     for item in definitions:
         statement = insert(IndexDefinition).values(
             **item,
-            quality_status="verified" if item["family_id"] == "csi-500" else "unavailable",
+            quality_status="verified" if item["family_id"] in {"csi-300", "csi-500"} else "unavailable",
             source_url=source_url,
             source_time=collected_at,
             collected_at=collected_at,
@@ -253,17 +299,19 @@ def sync_rows(
     rows: list[dict[str, Any]],
     collected_at: datetime,
     qdii_catalog: dict[str, str] | None = None,
+    config: IndexCollectionConfig | None = None,
 ) -> int:
+    config = config or get_index_settings(session)
     synced = 0
     for row in rows:
-        target = classify(row, qdii_catalog)
+        target = classify(row, qdii_catalog, config)
         if target is None:
             continue
         ticker = str(row["FUND_CODE"])
         display_name = str(row.get("FUND_EXPANSION_ABBR") or row.get("FUND_ABBR") or ticker)
         company = str(row.get("COMPANY_NAME") or "待核验")
         listing_date = date.fromisoformat(str(row["LISTING_DATE"])) if row.get("LISTING_DATE") else None
-        quality = "verified" if target.family_id == "csi-500" else "unavailable"
+        quality = "verified" if target.family_id in {"csi-300", "csi-500"} else "unavailable"
         detail_url = sse_detail_url(ticker, str(row.get("CATEGORY") or ""))
 
         product_statement = insert(FundProduct).values(
@@ -276,7 +324,8 @@ def sync_rows(
             tracking_method="被动指数",
             exact_benchmark_id=target.definition_id,
             benchmark_description=(
-                "中证500价格指数" if target.family_id == "csi-500"
+                target.official_names[0] if target.family_id in {"csi-300", "csi-500"}
+                else "黄金现货合约价格（具体合约以基金合同为准）" if target.family_id == "gold"
                 else f"{row.get('INDEX_NAME')}（人民币折算口径待基金合同核验）"
             ),
             source_url=SSE_SOURCE_URL,
@@ -370,11 +419,13 @@ def sync_target_fees(
     rows: list[dict[str, Any]],
     collected_at: datetime,
     qdii_catalog: dict[str, str] | None = None,
+    config: IndexCollectionConfig | None = None,
 ) -> tuple[int, list[str]]:
+    config = config or get_index_settings(session)
     synced = 0
     failures: list[str] = []
     for row in rows:
-        if classify(row, qdii_catalog) is None or not row.get("FUND_CODE"):
+        if classify(row, qdii_catalog, config) is None or not row.get("FUND_CODE"):
             continue
         code = str(row["FUND_CODE"])
         share_id = session.scalar(
@@ -401,27 +452,33 @@ def sync_target_fees(
 
 def run_sync(*, dry_run: bool = False) -> int:
     collected_at = datetime.now(UTC)
+    with get_session_factory()() as settings_session:
+        config = get_index_settings(settings_session)
+    if not any(item.on_exchange for item in config.items):
+        return 0
     rows = fetch_sse_funds()
     from app.sync.qdii_catalog import fetch_qdii_catalog_names
 
-    try:
-        qdii_catalog = fetch_qdii_catalog_names()
-    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-        logger.warning("CSRC QDII identity lookup unavailable: %s", exc)
-        qdii_catalog = {}
+    qdii_catalog = {}
+    if allows(config, "other-qdii", "场内"):
+        try:
+            qdii_catalog = fetch_qdii_catalog_names()
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            logger.warning("CSRC QDII identity lookup unavailable: %s", exc)
     with get_session_factory()() as session, httpx.Client(
         trust_env=False,
         timeout=httpx.Timeout(30, connect=10),
         headers={"User-Agent": SSE_USER_AGENT},
     ) as client:
         ensure_index_master_data(session, collected_at)
-        count = sync_rows(session, rows, collected_at, qdii_catalog)
+        count = sync_rows(session, rows, collected_at, qdii_catalog, config)
         fee_count, fee_failures = sync_target_fees(
             session,
             client,
             rows,
             collected_at,
             qdii_catalog,
+            config,
         )
         logger.info("SSE weekly fee sync updated %s shares", fee_count)
         for failure in fee_failures:

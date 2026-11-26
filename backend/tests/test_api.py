@@ -145,7 +145,9 @@ def test_indices_include_fund_counts() -> None:
     response = client.get("/api/v1/indices")
     assert response.status_code == 200
     indices = response.json()
-    assert [item["id"] for item in indices] == ["csi-500", "sp-500", "nasdaq-100", "other-qdii"]
+    assert [item["id"] for item in indices] == [
+        "csi-300", "csi-500", "gold", "sp-500", "nasdaq-100", "other-qdii"
+    ]
     assert sum(item["fundCount"] for item in indices) == 6
 
 

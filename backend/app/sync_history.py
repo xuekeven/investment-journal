@@ -154,6 +154,12 @@ class SyncHistoryStore:
             completed = [
                 {
                     "time": record.get("startedAt"),
+                    "durationSeconds": (
+                        max(0, round((finished_at - started_at).total_seconds()))
+                        if (started_at := _parse_datetime(record.get("startedAt"))) is not None
+                        and (finished_at := _parse_datetime(record.get("finishedAt"))) is not None
+                        else None
+                    ),
                     "result": record.get("result"),
                     "method": record.get("method"),
                     "collectionScope": record.get("collectionScope"),

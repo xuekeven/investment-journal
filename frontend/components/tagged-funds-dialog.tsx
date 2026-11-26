@@ -95,6 +95,102 @@ function HoldingTotal({
   );
 }
 
+function TaggedFundCard({
+  fund, tag, editing, saving, amountDraft, costDraft,
+  onAmountChange, onCostChange, onRemove,
+}: {
+  fund: FundComparisonRow;
+  tag: FundTag;
+  editing: boolean;
+  saving: boolean;
+  amountDraft: string;
+  costDraft: string;
+  onAmountChange: (value: string) => void;
+  onCostChange: (value: string) => void;
+  onRemove: () => void;
+}) {
+  const detailUrl = getFundDetailUrl(fund);
+  const amount = editing ? (amountDraft.trim() ? Number(amountDraft) : null) : fund.holdingAmount;
+  const cost = editing ? (costDraft.trim() ? Number(costDraft) : null) : fund.holdingCost;
+  const currentPrice = tag === "holding" ? holdingCurrentPrice(fund) : null;
+  const profit = tag === "holding" ? calculateHoldingProfitLoss(fund, amount, cost) : null;
+  const returnRate = tag === "holding" ? calculateHoldingReturnRate(fund, amount, cost) : null;
+  const profitDirection = profit !== null && profit !== 0 ? profit : returnRate;
+  const meta = FUND_TAG_META[tag];
+
+  return (
+    <article className="tagged-fund-card">
+      <div className="tagged-fund-card-head">
+        <div>
+          <strong>{fund.displayName}</strong>
+        </div>
+        {editing ? (
+          <button className="blacklist-delete" type="button" disabled={saving}
+            aria-label={`删除${fund.displayName}的${meta.label}标签`}
+            title={`删除${meta.label}标签`} onClick={onRemove}>
+            <TrashIcon />
+          </button>
+        ) : null}
+      </div>
+      <div className="tagged-fund-card-meta">
+        {detailUrl ? (
+          <a className="fund-code-link" href={detailUrl} target="_blank" rel="noreferrer"
+            title={`查看${fund.displayName}官方详情`}>{fund.code}</a>
+        ) : <span className="tagged-fund-code">{fund.code}</span>}
+        <span>{fund.tradingVenue}{fund.exchange ? ` · ${fund.exchange}` : ""}</span>
+        <span>{fund.currency}</span>
+      </div>
+      <dl className="tagged-fund-card-details">
+        <div><dt>申购</dt><dd><SubscriptionLimit fund={fund} /></dd></div>
+        {tag !== "favorite" ? (
+          <div>
+            <dt>{tag === "holding" ? "持有份额" : meta.label}</dt>
+            <dd>
+              {editing ? (
+                <label className="tagged-amount-editor">
+                  <input type="number" min="0" step="any" inputMode="decimal"
+                    value={amountDraft} disabled={saving}
+                    aria-label={`${fund.displayName}${meta.label}${tag === "holding" ? "份额" : "金额"}`}
+                    onChange={(event) => onAmountChange(event.target.value)} />
+                  {tag === "holding" ? null : <span>{fund.currency}</span>}
+                </label>
+              ) : tag === "holding" ? (
+                <strong>{fund.holdingAmount === null ? "—" : amountFormatter.format(fund.holdingAmount)}</strong>
+              ) : (
+                <span className={`user-tag tagged-user-tag ${tag}`}>{formatFundTagLabel(fund, tag)}</span>
+              )}
+            </dd>
+          </div>
+        ) : null}
+        {tag === "holding" ? (
+          <>
+            <div>
+              <dt>现价/成本</dt>
+              <dd className="tagged-fund-card-price-pair">
+                <span>{currentPrice === null ? "—" : amountFormatter.format(currentPrice)}</span>
+                <span aria-hidden="true">/</span>
+                {editing ? (
+                  <input type="number" min="0" step="any" inputMode="decimal"
+                    value={costDraft} disabled={saving}
+                    aria-label={`${fund.displayName}持有成本`}
+                    onChange={(event) => onCostChange(event.target.value)} />
+                ) : fund.holdingCost === null ? "—" : amountFormatter.format(fund.holdingCost)}
+              </dd>
+            </div>
+            <div className={`tagged-fund-card-profit ${profitDirection === null ? "" : profitDirection > 0 ? "positive" : profitDirection < 0 ? "negative" : ""}`}>
+              <dt>盈亏 / 收益率</dt>
+              <dd>
+                <strong>{profit === null ? "—" : `${fund.currency === "美元" ? "$" : "¥"}${profit > 0 ? "+" : profit < 0 ? "-" : ""}${profitFormatter.format(Math.abs(profit))}`}</strong>
+                <span>{returnRate === null ? "—" : `${returnRate > 0 ? "+" : ""}${returnRate.toFixed(2)}%`}</span>
+              </dd>
+            </div>
+          </>
+        ) : null}
+      </dl>
+    </article>
+  );
+}
+
 export function TaggedFundsDialog({
   tag,
   funds,
@@ -311,6 +407,22 @@ export function TaggedFundsDialog({
                         {tag === "recurring" ? <RecurringTotal funds={group.funds} /> : null}
                       </div>
                     </header>
+                    <div className="tagged-fund-cards">
+                      {group.funds.map((fund) => (
+                        <TaggedFundCard
+                          key={fund.id}
+                          fund={fund}
+                          tag={tag}
+                          editing={editing}
+                          saving={saving}
+                          amountDraft={draftAmounts[fund.code] ?? ""}
+                          costDraft={draftCosts[fund.code] ?? ""}
+                          onAmountChange={(value) => setDraftAmounts((current) => ({ ...current, [fund.code]: value }))}
+                          onCostChange={(value) => setDraftCosts((current) => ({ ...current, [fund.code]: value }))}
+                          onRemove={() => setRemovedCodes((current) => new Set(current).add(fund.code))}
+                        />
+                      ))}
+                    </div>
                     <div className="tagged-funds-table-wrap">
                       <table className={`tagged-funds-table ${tag === "favorite" ? "" : "has-tag-value-column"} ${tag === "holding" ? "has-cost-column" : ""} ${editing ? "has-action-column" : ""}`}>
                         <thead>

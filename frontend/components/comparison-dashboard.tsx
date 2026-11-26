@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getComparison, getFunds, getIndices, getTaggedFunds, updateFundTags } from "@/lib/api";
+import { getComparison, getFunds, getIndices, getIndexSettings, getTaggedFunds, updateFundTags } from "@/lib/api";
 import {
   keepAvailable,
   readFilterPreferences,
@@ -25,18 +25,21 @@ import type {
   FundTag,
   FundTagState,
   IndexSummary,
+  IndexCollectionConfig,
 } from "@/lib/types";
-import { CloseIcon, MarkIcon, SearchIcon } from "./icons";
+import { CloseIcon, MarkIcon, SearchIcon, SettingsIcon } from "./icons";
 import { ComparisonView } from "./comparison-view";
 import { FundCards, FundTable } from "./fund-table";
 import { FundBlacklistDialog } from "./fund-blacklist-dialog";
 import { ShareClassHelpDialog } from "./share-class-help-dialog";
 import { SyncInfoDialog } from "./sync-info-dialog";
+import { IndexSettingsDialog } from "./index-settings-dialog";
 import { FUND_TAG_META } from "./fund-tag-meta";
 import { InvestmentNotes } from "./investment-notes";
 import { LimitNotificationDialog } from "./limit-notification-dialog";
 import { KnowledgeBase } from "./knowledge-base";
 import { TaggedFundsDialog } from "./tagged-funds-dialog";
+import { ThemeSelect } from "./theme-select";
 import { AssetManagement } from "./asset-management";
 
 type CachedFunds = {
@@ -55,10 +58,12 @@ const EMPTY_FRESHNESS: DataFreshness = {
 };
 
 const INDEX_ORDER: Record<string, number> = {
-  "sp-500": 0,
-  "nasdaq-100": 1,
-  "other-qdii": 2,
-  "csi-500": 3,
+  "csi-300": 0,
+  "csi-500": 1,
+  "gold": 2,
+  "sp-500": 3,
+  "nasdaq-100": 4,
+  "other-qdii": 5,
 };
 const FUND_TAG_ORDER: FundTag[] = ["favorite", "holding", "recurring"];
 const FUNDS_PER_PAGE = 50;
@@ -186,6 +191,7 @@ export function ComparisonDashboard() {
         : "funds",
   );
   const [indices, setIndices] = useState<IndexSummary[]>([]);
+  const [indexSettings, setIndexSettings] = useState<IndexCollectionConfig | null>(null);
   const [activeIndex, setActiveIndex] = useState(initialFilters.activeIndex);
   const [venue, setVenue] = useState<VenueFilter>(initialFilters.venue);
   const [exchanges, setExchanges] = useState<string[]>(initialFilters.exchanges);
@@ -211,6 +217,7 @@ export function ComparisonDashboard() {
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const [comparisonError, setComparisonError] = useState<string | null>(null);
   const [syncInfoOpen, setSyncInfoOpen] = useState(false);
+  const [indexSettingsOpen, setIndexSettingsOpen] = useState(false);
   const [limitNotificationOpen, setLimitNotificationOpen] = useState(false);
   const [blacklistOpen, setBlacklistOpen] = useState(false);
   const [shareClassHelpOpen, setShareClassHelpOpen] = useState(false);
@@ -244,9 +251,14 @@ export function ComparisonDashboard() {
   }, []);
 
   const loadIndices = useCallback(async (signal?: AbortSignal) => {
-    const items = await getIndices(signal);
+    const [items, config] = await Promise.all([
+      getIndices(signal),
+      getIndexSettings(signal).catch(() => null),
+    ]);
+    setIndexSettings(config);
+    const order = config ? Object.fromEntries(config.items.map((item, position) => [item.id, position])) : INDEX_ORDER;
     const orderedItems = [...items].sort(
-      (left, right) => (INDEX_ORDER[left.id] ?? 99) - (INDEX_ORDER[right.id] ?? 99),
+      (left, right) => (order[left.id] ?? 99) - (order[right.id] ?? 99),
     );
     setIndices(orderedItems);
     if (orderedItems.length) {
@@ -255,6 +267,16 @@ export function ComparisonDashboard() {
       );
     }
   }, []);
+
+  function applyIndexSettings(config: IndexCollectionConfig) {
+    const order = Object.fromEntries(config.items.map((item, position) => [item.id, position]));
+    setIndexSettings(config);
+    setIndices((current) => [...current].sort((left, right) => (order[left.id] ?? 99) - (order[right.id] ?? 99)));
+    const currentSetting = config.items.find((item) => item.id === activeIndex);
+    if (!currentSetting || !(venue === "场内" ? currentSetting.onExchange : currentSetting.offExchange)) {
+      setSelected([]);
+    }
+  }
 
   const loadFunds = useCallback(async (
     indexId: string,
@@ -389,6 +411,12 @@ export function ComparisonDashboard() {
     () => Object.fromEntries(indices.map((index) => [index.id, index.shortName])),
     [indices],
   );
+  const currentCollectionSetting = indexSettings?.items.find((item) => item.id === activeIndex);
+  const venueCollectionDisabled = indexSettings !== null && (
+    !currentCollectionSetting
+    || !(venue === "场内" ? currentCollectionSetting.onExchange : currentCollectionSetting.offExchange)
+  );
+  const currentIndexName = currentCollectionSetting?.name ?? indexNames[activeIndex] ?? activeIndex;
   useEffect(() => {
     if (venue !== "场外" || funds.length === 0) return;
     queueMicrotask(() => {
@@ -398,7 +426,7 @@ export function ComparisonDashboard() {
   }, [currencyOptions, funds.length, shareClassOptions, venue]);
 
   const visibleFunds = useMemo(
-    () => filterFundRows(funds, {
+    () => venueCollectionDisabled ? [] : filterFundRows(funds, {
       venue,
       exchanges,
       shareClasses,
@@ -407,7 +435,7 @@ export function ComparisonDashboard() {
       taggedOnly,
       query,
     }),
-    [currencies, exchanges, funds, query, shareClasses, subscriptionStatuses, taggedOnly, venue],
+    [currencies, exchanges, funds, query, shareClasses, subscriptionStatuses, taggedOnly, venue, venueCollectionDisabled],
   );
 
   const qdiiPurchaseLimits = useMemo(
@@ -744,6 +772,7 @@ export function ComparisonDashboard() {
             </button>
           </nav>
         </div>
+        <div className="topbar-actions"><ThemeSelect /></div>
       </header>
 
       {activePage === "notes" ? (
@@ -800,6 +829,7 @@ export function ComparisonDashboard() {
                 >
                   数据同步
                 </button>
+                <button className="icon-button index-settings-trigger" type="button" onClick={() => setIndexSettingsOpen(true)} aria-label="打开基金种类设置" title="基金种类设置"><SettingsIcon /></button>
               </div>
             </div>
           </div>
@@ -1020,7 +1050,12 @@ export function ComparisonDashboard() {
           )}
           {tagError && <p className="tag-save-error" role="alert">{tagError}</p>}
 
-          {error ? (
+          {venueCollectionDisabled ? (
+            <div className="state-panel">
+              <strong>未配置采集【{currentIndexName}】的【{venue}基金】</strong>
+              <p>请在基金种类设置中勾选{venue}并保存。</p>
+            </div>
+          ) : error ? (
             <div className="state-panel error-state">
               <strong>数据服务未连接</strong>
               <p>{error}</p>
@@ -1134,6 +1169,7 @@ export function ComparisonDashboard() {
       {syncInfoOpen && (
         <SyncInfoDialog onClose={closeSyncInfo} />
       )}
+      {indexSettingsOpen && <IndexSettingsDialog onClose={() => setIndexSettingsOpen(false)} onSaved={applyIndexSettings} />}
       {limitNotificationOpen && (
         <LimitNotificationDialog onClose={() => setLimitNotificationOpen(false)} />
       )}

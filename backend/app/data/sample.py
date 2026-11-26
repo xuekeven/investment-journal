@@ -5,12 +5,28 @@ SOURCE_TIME = datetime.fromisoformat("2026-08-12T20:30:00+08:00")
 
 INDEX_ROWS = [
     {
+        "id": "csi-300",
+        "name": "沪深300指数",
+        "short_name": "沪深300",
+        "region": "中国内地",
+        "currency": "人民币",
+        "exact_benchmark": "沪深300指数（000300/399300）",
+    },
+    {
         "id": "csi-500",
         "name": "中证500指数",
         "short_name": "中证500",
         "region": "中国内地",
         "currency": "人民币",
         "exact_benchmark": "中证500价格指数（000905/399905）",
+    },
+    {
+        "id": "gold",
+        "name": "黄金现货",
+        "short_name": "黄金",
+        "region": "中国内地",
+        "currency": "人民币",
+        "exact_benchmark": "黄金现货合约价格（具体合约以基金合同为准）",
     },
     {
         "id": "sp-500",

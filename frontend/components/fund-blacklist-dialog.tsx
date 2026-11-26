@@ -84,6 +84,15 @@ export function FundBlacklistDialog({ onClose }: { onClose: () => void }) {
     }));
   }
 
+  function move(type: EntryType, index: number, offset: number) {
+    setDraft((current) => {
+      const rows = [...current[type]];
+      const [item] = rows.splice(index, 1);
+      rows.splice(index + offset, 0, item);
+      return { ...current, [type]: rows };
+    });
+  }
+
   function beginDrag(event: DragEvent<HTMLButtonElement>, type: EntryType, index: number) {
     setDragged({ type, index });
     event.dataTransfer.effectAllowed = "move";
@@ -173,6 +182,27 @@ export function FundBlacklistDialog({ onClose }: { onClose: () => void }) {
               ))}
             </tbody>
           </table>
+        </div>
+        <div className="blacklist-cards">
+          {rows.length === 0 && <p className="blacklist-card-empty">暂无记录</p>}
+          {rows.map((item, index) => (
+            <article className="blacklist-card" key={editing ? (item as DraftItem).key : item.id}>
+              <div className="blacklist-card-head">
+                <strong>{editing ? `第 ${index + 1} 项` : type === "codes" ? item.fundName || item.value : item.managerName}</strong>
+                {editing && <div className="blacklist-card-actions">
+                  <button type="button" disabled={saving || index === 0} onClick={() => move(type, index, -1)} aria-label={`上移${item.value || column}`}>↑</button>
+                  <button type="button" disabled={saving || index === rows.length - 1} onClick={() => move(type, index, 1)} aria-label={`下移${item.value || column}`}>↓</button>
+                  <button className="blacklist-delete" type="button" disabled={saving} aria-label={`删除${item.value || column}`} onClick={() => remove(type, (item as DraftItem).key)}><TrashIcon /></button>
+                </div>}
+              </div>
+              <dl className={`blacklist-card-fields${type === "codes" ? " blacklist-card-fields-codes" : ""}`}>
+                {type === "companies" && <div><dt>基金经理</dt><dd>{editing ? <input value={item.managerName} maxLength={200} disabled={saving} aria-label={`基金经理 ${index + 1}`} placeholder="基金经理" onChange={(event) => update(type, (item as DraftItem).key, "managerName", event.target.value)} /> : item.managerName}</dd></div>}
+                <div><dt>{column}</dt><dd>{editing ? <input value={item.value} maxLength={200} disabled={saving} aria-label={`${column} ${index + 1}`} placeholder={column} onChange={(event) => update(type, (item as DraftItem).key, "value", event.target.value)} /> : item.value}</dd></div>
+                {type === "codes" && <div><dt>基金名称</dt><dd>{editing ? <input value={item.fundName} maxLength={200} disabled={saving} aria-label={`基金名称 ${index + 1}`} placeholder="基金名称" onChange={(event) => update(type, (item as DraftItem).key, "fundName", event.target.value)} /> : item.fundName || <span className="blacklist-muted">—</span>}</dd></div>}
+                <div className="blacklist-card-reason"><dt>原因</dt><dd>{editing ? <input value={item.reason} maxLength={1000} disabled={saving} aria-label={`${title}原因 ${index + 1}`} placeholder="填写原因（可选）" onChange={(event) => update(type, (item as DraftItem).key, "reason", event.target.value)} /> : item.reason || <span className="blacklist-muted">—</span>}</dd></div>
+              </dl>
+            </article>
+          ))}
         </div>
         {editing && <button className="content-option-add" type="button" disabled={saving} onClick={() => add(type)}>＋ 添加{type === "companies" ? "基金经理" : column}</button>}
       </section>

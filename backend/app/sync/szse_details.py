@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_session_factory
+from app.index_settings import get_index_settings, matches_keywords
 from app.limit_notifications import dispatch_pending_notifications
 from app.database_models import (
     CalculatedMetric,
@@ -91,7 +92,9 @@ def parse_eid_nav_report(payload: Any, ticker: str) -> list[SseNavRecord]:
         except ValueError as exc:
             raise RuntimeError(f"Invalid EID NAV date for {ticker}") from exc
         unit_nav = decimal_or_none(row.get("shareNetValue"))
-        if unit_nav is None or unit_nav <= 0:
+        if unit_nav is None:
+            continue
+        if unit_nav <= 0:
             raise RuntimeError(f"Invalid EID NAV value for {ticker} on {nav_date}")
         records[nav_date] = SseNavRecord(ticker, nav_date, unit_nav)
     if not records:
@@ -309,12 +312,6 @@ def run_sync(
     *, trade_date: date | None = None, dry_run: bool = False,
     family_id: str | None = None,
 ) -> SzseDetailStats:
-    try:
-        rows, list_snapshot_date = fetch_szse_funds()
-    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-        logger.warning("SZSE ETF list unavailable; using stored listings: %s", exc)
-        rows, list_snapshot_date = [], datetime.now(ASIA_SHANGHAI).date()
-    scale_by_ticker = {row["sys_key"]: row for row in rows}
     collected_at = datetime.now(UTC)
     headers = {"Referer": SZSE_SOURCE_URL, "User-Agent": "investment-journal/0.1"}
     transport = httpx.HTTPTransport(retries=3)
@@ -327,6 +324,10 @@ def run_sync(
         headers=headers,
         transport=transport,
     ) as client:
+        config = get_index_settings(session)
+        allowed_families = [item.id for item in config.items if item.on_exchange]
+        if not allowed_families or (family_id is not None and family_id not in allowed_families):
+            return SzseDetailStats(0, 0, 0, 0, ())
         statement = (
             select(
                 FundListing,
@@ -334,6 +335,9 @@ def run_sync(
                 FundProduct.id.label("product_id"),
                 FundProduct.exact_benchmark_id.label("index_definition_id"),
                 FundProduct.investment_scopes,
+                FundProduct.name.label("product_name"),
+                IndexDefinition.family_id.label("family_id"),
+                IndexDefinition.name.label("index_name"),
             )
             .join(FundShareClass, FundShareClass.id == FundListing.fund_share_class_id)
             .join(FundProduct, FundProduct.id == FundShareClass.fund_product_id)
@@ -343,16 +347,29 @@ def run_sync(
                 FundListing.status == "listed",
                 FundShareClass.status == "active",
                 FundProduct.status == "active",
+                IndexDefinition.family_id.in_(allowed_families),
             )
             .order_by(FundListing.ticker)
         )
         if family_id is not None:
             statement = statement.where(IndexDefinition.family_id == family_id)
-        targets = session.execute(statement).all()
-        if not targets:
+        stored_targets = session.execute(statement).all()
+        if not stored_targets:
             raise RuntimeError("No active target SZSE listings found; run script C first")
+        targets = [
+            row for row in stored_targets
+            if matches_keywords(config, row.family_id, f"{row.product_name} {row.index_name}")
+        ]
+        if not targets:
+            return SzseDetailStats(0, 0, 0, 0, ())
+        try:
+            rows, list_snapshot_date = fetch_szse_funds(config=config)
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            logger.warning("SZSE ETF list unavailable; using stored listings: %s", exc)
+            rows, list_snapshot_date = [], datetime.now(ASIA_SHANGHAI).date()
+        scale_by_ticker = {row["sys_key"]: row for row in rows}
 
-        for listing, share_id, product_id, index_definition_id, investment_scopes in targets:
+        for listing, share_id, product_id, index_definition_id, investment_scopes, _, _, _ in targets:
             ticker = listing.ticker
             try:
                 try:
@@ -433,7 +450,7 @@ def main() -> None:
     )
     parser.add_argument("--date", type=date.fromisoformat, help="trade date in YYYY-MM-DD")
     parser.add_argument("--dry-run", action="store_true", help="validate without committing")
-    parser.add_argument("--family", choices=("sp-500", "nasdaq-100", "other-qdii", "csi-500"))
+    parser.add_argument("--family", choices=("csi-300", "csi-500", "gold", "sp-500", "nasdaq-100", "other-qdii"))
     args = parser.parse_args()
     stats = run_sync(trade_date=args.date, dry_run=args.dry_run, family_id=args.family)
     if not args.dry_run:

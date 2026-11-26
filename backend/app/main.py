@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.exchange_rates import ExchangeRateUnavailableError, get_usd_cny_rate
 from app.blacklist import get_fund_blacklist, save_fund_blacklist
+from app.index_settings import get_index_settings, save_index_settings
 from app.assets import get_asset_config, get_asset_dashboard, save_asset_config, save_asset_snapshot
 from app.database import get_db_session
 from app.models import (
@@ -32,6 +33,7 @@ from app.models import (
     FundTagUpdate,
     HealthResponse,
     IndexSummary,
+    IndexCollectionConfig,
     InvestmentNoteCreate,
     InvestmentNoteItem,
     InvestmentNoteUpdate,
@@ -127,6 +129,19 @@ def update_fund_blacklist(payload: FundBlacklist, session: SessionDep) -> FundBl
 @app.get(f"{settings.api_prefix}/indices", response_model=list[IndexSummary])
 def list_indices(repository: RepositoryDep) -> list[IndexSummary]:
     return repository.list_indices()
+
+
+@app.get(f"{settings.api_prefix}/index-settings", response_model=IndexCollectionConfig)
+def read_index_settings(session: SessionDep) -> IndexCollectionConfig:
+    return get_index_settings(session if settings.data_mode != "sample" else None)
+
+
+@app.put(f"{settings.api_prefix}/index-settings", response_model=IndexCollectionConfig)
+def update_index_settings(payload: IndexCollectionConfig, session: SessionDep) -> IndexCollectionConfig:
+    try:
+        return save_index_settings(session, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get(f"{settings.api_prefix}/indices/{{index_id}}/funds", response_model=FundListResponse)

@@ -71,6 +71,7 @@ def test_returns_only_last_seven_days_in_descending_order(tmp_path) -> None:
         recent_times[1].isoformat(),
         recent_times[0].isoformat(),
     ]
+    assert [record["durationSeconds"] for record in records] == [60, 60]
 
 
 def test_records_script_f_collection_scope(tmp_path) -> None:

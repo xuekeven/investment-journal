@@ -1131,12 +1131,35 @@ export function AssetManagement() {
             </div>
             <div className="asset-region-tables">
               {accountTables.map((group) => (
-                <div className="asset-table-wrap" key={group.region}>
+                <section className="asset-region-group" key={group.region}>
+                <div className="asset-table-wrap">
                   <table>
                     <thead><tr><th>{group.region}账户</th><th className="asset-class-heading">投资品种</th><th>风险等级</th><th>资金用途</th><th className="asset-investable-heading">可支配</th><th>当前金额</th><th>占比</th></tr></thead>
                     <tbody>{group.accounts.length ? group.accounts.flatMap((account) => account.positions.map((position, positionIndex) => <tr className={positionIndex === 0 ? "asset-account-start" : undefined} key={position.id}>{positionIndex === 0 && <th className="asset-account-cell" rowSpan={account.positions.length}><div className="asset-account-heading"><strong>{account.name}</strong><span className="asset-category-pill">{account.assetCategory}</span></div><small>{formatAmount(account.positions.reduce((total, item) => total + item.amountCny, 0))} 万元</small></th>}<td className="asset-class-cell">{position.assetClass}</td><td><span className={`risk-pill ${position.riskLevel ? `risk-${position.riskLevel}` : "empty"}`}>{position.riskLevel || "--"}</span></td><td><span className={`purpose-pill ${position.purpose ? `purpose-${position.purpose}` : "empty"}`}>{position.purpose || "--"}</span></td><td className="asset-investable-status"><span className={position.isInvestable ? "active" : ""} aria-label={position.isInvestable ? "可支配" : "不可支配"}>{position.isInvestable ? "✓" : "—"}</span></td><td className="asset-current-amount"><strong>{formatAmount(position.amountCny)}</strong> 万元</td><td className="asset-current-share">{dashboard.summary.netAssets ? `${(position.amountCny / dashboard.summary.netAssets * 100).toFixed(1)}%` : "—"}</td></tr>)) : <tr><td className="asset-filter-empty" colSpan={7}>没有符合当前筛选条件的{group.region}持仓</td></tr>}</tbody>
                   </table>
                 </div>
+                <div className="asset-holding-cards" aria-label={`${group.region}账户与持仓`}>
+                  <h3>{group.region}账户</h3>
+                  {group.accounts.length ? group.accounts.map((account) => (
+                    <article className="asset-holding-account" key={account.id}>
+                      <header><div><strong>{account.name}</strong><span className="asset-category-pill">{account.assetCategory}</span></div><b>{formatAmount(account.positions.reduce((total, item) => total + item.amountCny, 0))} 万元</b></header>
+                      <div className="asset-holding-positions">
+                        {account.positions.map((position) => (
+                          <div className="asset-holding-position" key={position.id}>
+                            <div className="asset-holding-position-head"><strong>{position.assetClass}</strong><b>{formatAmount(position.amountCny)} 万元</b></div>
+                            <div className="asset-holding-position-meta">
+                              <span className={`risk-pill ${position.riskLevel ? `risk-${position.riskLevel}` : "empty"}`}>{position.riskLevel || "--"}</span>
+                              <span className={`purpose-pill ${position.purpose ? `purpose-${position.purpose}` : "empty"}`}>{position.purpose || "--"}</span>
+                              <span>{position.isInvestable ? "可支配" : "不可支配"}</span>
+                              <span>占比 {dashboard.summary.netAssets ? `${(position.amountCny / dashboard.summary.netAssets * 100).toFixed(1)}%` : "—"}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </article>
+                  )) : <p className="asset-filter-empty">没有符合当前筛选条件的{group.region}持仓</p>}
+                </div>
+                </section>
               ))}
             </div>
           </>}

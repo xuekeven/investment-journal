@@ -237,6 +237,7 @@ export function InvestmentNotes() {
   const [category, setCategory] = useState<InvestmentNoteCategory>("实时");
   const [year, setYear] = useState("全部");
   const [source, setSource] = useState("全部");
+  const [mobileDirectoryOpen, setMobileDirectoryOpen] = useState(false);
   const [openSelect, setOpenSelect] = useState<string | null>(null);
   const [editing, setEditing] = useState<"new" | number | null>(null);
   const [managingSources, setManagingSources] = useState(false);
@@ -249,6 +250,7 @@ export function InvestmentNotes() {
   const [error, setError] = useState<string | null>(null);
   const deleteConfirmRef = useRef<HTMLButtonElement>(null);
   const notePanelRef = useRef<HTMLElement>(null);
+  const directoryRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -280,6 +282,28 @@ export function InvestmentNotes() {
     document.addEventListener("pointerdown", closeOnOutsideClick);
     return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
   }, [openSelect]);
+
+  useEffect(() => {
+    if (!mobileDirectoryOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileDirectoryOpen(false);
+      if (event.key === "Tab") {
+        const buttons = Array.from(directoryRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+        if (buttons.length === 0) return;
+        if (event.shiftKey && document.activeElement === buttons[0]) {
+          event.preventDefault();
+          buttons[buttons.length - 1].focus();
+        } else if (!event.shiftKey && document.activeElement === buttons[buttons.length - 1]) {
+          event.preventDefault();
+          buttons[0].focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [mobileDirectoryOpen]);
 
   useEffect(() => {
     if (editing === null) return;
@@ -518,14 +542,15 @@ export function InvestmentNotes() {
         </div>
 
         <div className="notes-layout">
-          <aside className="notes-sidebar" aria-label="笔记目录">
-            <div className="notes-sidebar-summary"><span>笔记目录</span><strong>{filteredNotes.length}</strong></div>
-            <div className="notes-timeline">
+          <aside ref={directoryRef} className={`notes-sidebar${mobileDirectoryOpen ? " open" : ""}`} aria-label="笔记目录" role={mobileDirectoryOpen ? "dialog" : undefined} aria-modal={mobileDirectoryOpen ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget) setMobileDirectoryOpen(false); }}>
+            <div className="notes-directory-panel">
+            <div className="notes-sidebar-summary"><span>笔记目录</span><strong>{filteredNotes.length}</strong><button className="notes-directory-toggle" type="button" aria-label={mobileDirectoryOpen ? "关闭笔记目录" : undefined} aria-expanded={mobileDirectoryOpen} aria-controls="notes-mobile-timeline" onClick={() => setMobileDirectoryOpen((current) => !current)}>{mobileDirectoryOpen ? <CloseIcon /> : "选择笔记"}</button></div>
+            <div className="notes-timeline" id="notes-mobile-timeline">
               {pinnedNotes.length > 0 && (
                 <section className="notes-pinned-group" aria-label="置顶笔记">
                   {pinnedNotes.map((note) => (
                     <button id={`note-timeline-${note.id}`} key={note.id} className={activeNote?.id === note.id ? "active" : ""} type="button" onClick={() => {
-                        setActiveId(note.id); setEditing(null); setError(null);
+                        setActiveId(note.id); setEditing(null); setError(null); setMobileDirectoryOpen(false);
                         window.requestAnimationFrame(() => document.getElementById("note-reader-" + note.id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
                       }}>
                       <span>置顶</span><strong>{note.title}</strong>
@@ -540,7 +565,7 @@ export function InvestmentNotes() {
                     const formatted = formatNoteDate(note.noteDate);
                     return (
                       <button id={`note-timeline-${note.id}`} key={note.id} className={activeNote?.id === note.id ? "active" : ""} type="button" onClick={() => {
-                          setActiveId(note.id); setEditing(null); setError(null);
+                          setActiveId(note.id); setEditing(null); setError(null); setMobileDirectoryOpen(false);
                           window.requestAnimationFrame(() => document.getElementById("note-reader-" + note.id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
                         }}>
                         <span>{formatted.short}</span><strong>{note.title}</strong>
@@ -550,6 +575,7 @@ export function InvestmentNotes() {
                 </section>
               ))}
               {!loading && filteredNotes.length === 0 && <p className="notes-empty-list">没有匹配的笔记</p>}
+            </div>
             </div>
           </aside>
 

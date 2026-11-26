@@ -19,10 +19,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_session_factory
+from app.index_settings import allows, get_index_settings, matches_keywords
+from app.models import IndexCollectionConfig
 from app.database_models import (
     FundProduct,
     FundScale,
     FundShareClass,
+    IndexDefinition,
     NavDaily,
     SalesLimitHistory,
 )
@@ -166,6 +169,12 @@ class CatalogSyncStats:
     warnings: tuple[str, ...] = ()
 
 
+CSI_300 = TargetIndex(
+    "csi-300",
+    "csi-300-price-cny",
+    "沪深300指数（依据基金名称归类，精确合同口径待核验）",
+    ("境内",),
+)
 CSI_500 = TargetIndex(
     "csi-500",
     "csi-500-price-cny",
@@ -190,10 +199,16 @@ OTHER_QDII = TargetIndex(
     "各基金跟踪指数或业绩比较基准以基金合同为准",
     ("QDII",),
 )
+GOLD = TargetIndex(
+    "gold",
+    "gold-spot-cny",
+    "黄金现货（依据黄金 ETF 联接基金名称归类，精确合同口径待核验）",
+    ("境内",),
+)
 
 TARGET_BY_DEFINITION = {
     target.definition_id: target
-    for target in (CSI_500, SP_500, NASDAQ_100, OTHER_QDII)
+    for target in (CSI_300, CSI_500, GOLD, SP_500, NASDAQ_100, OTHER_QDII)
 }
 
 CSI_EXCLUDED_TOKENS = (
@@ -229,7 +244,7 @@ def is_exchange_traded_summary(text: str) -> bool:
     )
 
 
-def classify_product(name: str) -> tuple[TargetIndex, str] | None:
+def classify_product(name: str, config: IndexCollectionConfig | None = None) -> tuple[TargetIndex, str] | None:
     normalized = normalize_name(name)
     if "LOF" in normalized or "上市开放式" in normalized:
         return None
@@ -242,18 +257,36 @@ def classify_product(name: str) -> tuple[TargetIndex, str] | None:
         else "普通开放式指数基金" if "指数" in normalized
         else "普通开放式基金"
     )
+    if "沪深300" in normalized and not is_qdii:
+        if any(token.upper() in normalized for token in CSI_EXCLUDED_TOKENS):
+            return None
+        if config is None or (allows(config, "csi-300", "场外") and matches_keywords(config, "csi-300", normalized)):
+            return CSI_300, "普通开放式指数基金" if structure == "普通开放式基金" else structure
+        return None
     if "中证500" in normalized and not is_qdii:
         if any(token.upper() in normalized for token in CSI_EXCLUDED_TOKENS):
             return None
-        return CSI_500, "普通开放式指数基金" if structure == "普通开放式基金" else structure
+        if config is None or (allows(config, "csi-500", "场外") and matches_keywords(config, "csi-500", normalized)):
+            return CSI_500, "普通开放式指数基金" if structure == "普通开放式基金" else structure
+        return None
+    if "ETF" in normalized and "联接" in normalized and any(token in normalized for token in ("黄金", "上海金", "金ETF")):
+        if any(token in normalized for token in ("黄金股", "黄金股票", "黄金产业", "黄金矿", "黄金主题")):
+            return None
+        if config is None or (allows(config, "gold", "场外") and matches_keywords(config, "gold", normalized)):
+            return GOLD, structure
+        return None
     if "标普500" in normalized:
         if not any(token.upper() in normalized for token in US_EXCLUDED_TOKENS):
-            return SP_500, "普通开放式指数基金" if structure == "普通开放式基金" else structure
+            if config is None or (allows(config, "sp-500", "场外") and matches_keywords(config, "sp-500", normalized)):
+                return SP_500, "普通开放式指数基金" if structure == "普通开放式基金" else structure
+            return None
     if any(token in normalized for token in ("纳斯达克100", "纳指100")):
         if not any(token.upper() in normalized for token in US_EXCLUDED_TOKENS):
-            return NASDAQ_100, "普通开放式指数基金" if structure == "普通开放式基金" else structure
+            if config is None or (allows(config, "nasdaq-100", "场外") and matches_keywords(config, "nasdaq-100", normalized)):
+                return NASDAQ_100, "普通开放式指数基金" if structure == "普通开放式基金" else structure
+            return None
     if is_qdii:
-        return OTHER_QDII, structure
+        return (OTHER_QDII, structure) if config is None or (allows(config, "other-qdii", "场外") and matches_keywords(config, "other-qdii", normalized)) else None
     return None
 
 
@@ -281,7 +314,8 @@ def snapshot_date_from_url(url: str) -> date:
 
 
 def parse_product_index(
-    content: bytes, *, fallback_snapshot_date: date | None = None
+    content: bytes, *, fallback_snapshot_date: date | None = None,
+    config: IndexCollectionConfig | None = None,
 ) -> tuple[list[ProductCandidate], date]:
     workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
     sheet = workbook.active
@@ -307,7 +341,7 @@ def parse_product_index(
         if not re.fullmatch(r"\d{6}", code):
             continue
         name = str(raw_name).strip()
-        classified = classify_product(name)
+        classified = classify_product(name, config)
         if classified is None:
             continue
         target, structure = classified
@@ -2170,6 +2204,10 @@ def run_sync(
     limit: int | None = None,
     codes: tuple[str, ...] | None = None,
 ) -> CatalogSyncStats:
+    with get_session_factory()() as settings_session:
+        config = get_index_settings(settings_session)
+    if not any(item.off_exchange for item in config.items):
+        return CatalogSyncStats(0, 0, datetime.now(ASIA_SHANGHAI).date())
     headers = {"User-Agent": "investment-journal/0.1"}
     transport = httpx.HTTPTransport(retries=2)
     collected_at = datetime.now(UTC)
@@ -2182,6 +2220,7 @@ def run_sync(
         candidates, snapshot_date = parse_product_index(
             content,
             fallback_snapshot_date=snapshot_date_from_url(index_url),
+            config=config,
         )
         if codes:
             requested_codes = {
@@ -2201,6 +2240,8 @@ def run_sync(
                 )
         if limit is not None:
             candidates = candidates[:limit]
+        if not candidates:
+            return CatalogSyncStats(0, 0, snapshot_date)
 
         snapshot_time = datetime.combine(
             snapshot_date,
@@ -2220,7 +2261,7 @@ def run_sync(
                         detail, detail_html = fetch_fund_detail_document(
                             client, fund_id
                         )
-                        classified = classify_product(detail.full_name)
+                        classified = classify_product(detail.full_name, config)
                         if classified is None:
                             continue
                         target, structure = classified
@@ -2444,9 +2485,11 @@ def run_sync(
                 codes=codes,
                 limit=limit,
             ):
-                stale_product_ids = list(
-                    session.scalars(
-                        select(FundProduct.id).where(
+                stale_products = list(
+                    session.execute(
+                        select(FundProduct.id, FundProduct.name, IndexDefinition.family_id)
+                        .join(IndexDefinition, IndexDefinition.id == FundProduct.exact_benchmark_id)
+                        .where(
                             FundProduct.canonical_code.like("csrc:%"),
                             FundProduct.trading_venue == "仅场外",
                             FundProduct.status == "active",
@@ -2454,6 +2497,11 @@ def run_sync(
                         )
                     )
                 )
+                stale_product_ids = [
+                    product_id for product_id, name, stored_family_id in stale_products
+                    if allows(config, stored_family_id, "场外")
+                    and matches_keywords(config, stored_family_id, name)
+                ]
                 if stale_product_ids:
                     session.execute(
                         update(FundProduct)
@@ -2513,6 +2561,12 @@ def run_details_sync(
     family_id: str | None = None,
     nav_only: bool = False,
 ) -> SyncStats:
+    with get_session_factory()() as settings_session:
+        config = get_index_settings(settings_session)
+    if not any(item.off_exchange for item in config.items) or (
+        family_id is not None and not allows(config, family_id, "场外")
+    ):
+        return SyncStats(0, 0, 0, 0, 0, 0)
     headers = {"User-Agent": "investment-journal/0.1"}
     transport = httpx.HTTPTransport(retries=2)
     with httpx.Client(
@@ -2595,6 +2649,10 @@ def run_details_sync(
             matched_codes: set[str] = set()
             for product in stored_products:
                 target = TARGET_BY_DEFINITION.get(product.exact_benchmark_id or "")
+                if target is None or not allows(config, target.family_id, "场外"):
+                    continue
+                if not matches_keywords(config, target.family_id, product.name):
+                    continue
                 if family_id is not None and (target is None or target.family_id != family_id):
                     continue
                 product_codes = share_codes_by_product.get(product.id, [])
@@ -2638,10 +2696,12 @@ def run_details_sync(
                 )
             if limit is not None:
                 targets = targets[:limit]
-            if not targets:
+            if not targets and not stored_products:
                 raise RuntimeError(
                     "No active CSRC off-exchange targets found; run script E first"
                 )
+            if not targets:
+                return SyncStats(0, 0, 0, 0, 0, 0)
 
             for stored_product, candidate, fund_id in targets:
                 try:
@@ -2649,7 +2709,7 @@ def run_details_sync(
                         detail, detail_html = fetch_fund_detail_document(
                             client, fund_id
                         )
-                        detail_classified = classify_product(detail.full_name)
+                        detail_classified = classify_product(detail.full_name, config)
                         if detail_classified is None:
                             continue
                         detail_target, detail_structure = detail_classified

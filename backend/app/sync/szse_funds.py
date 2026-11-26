@@ -14,6 +14,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.database import get_session_factory
+from app.index_settings import allows, configured_keywords, get_index_settings, matches_keywords
+from app.models import IndexCollectionConfig
 from app.database_models import FundListing, FundProduct, FundShareClass, IndexDefinition
 from app.sync_history import run_tracked_sync
 from app.sync.csrc_funds import EID_DETAIL_URL, fetch_fund_detail, validate_fund_code
@@ -30,7 +32,23 @@ from app.sync.sse_funds import ensure_index_master_data
 SZSE_REPORT_URL = "https://www.szse.cn/api/report/ShowReport/data"
 SZSE_SOURCE_URL = "https://www.szse.cn/www/market/product/list/etfList/index.html"
 SZSE_ETF_CATALOG_ID = "1945"
-SZSE_SEARCH_TERMS = ("中证500", "标普500", "纳指", "纳斯达克", "纳斯达克100", "QDII")
+SZSE_SEARCH_TERMS = ("沪深300", "中证500", "黄金", "上海金", "标普500", "纳指", "纳斯达克", "纳斯达克100", "QDII")
+SZSE_SEARCH_TERMS_BY_FAMILY = {
+    "csi-300": ("沪深300",),
+    "csi-500": ("中证500",),
+    "gold": ("黄金", "上海金"),
+    "sp-500": ("标普500",),
+    "nasdaq-100": ("纳指", "纳斯达克", "纳斯达克100"),
+    "other-qdii": ("QDII",),
+}
+
+
+def configured_search_terms(config: IndexCollectionConfig) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(
+        term
+        for item in config.items if item.on_exchange
+        for term in (configured_keywords(config, item.id) or SZSE_SEARCH_TERMS_BY_FAMILY.get(item.id, ()))
+    ))
 ASIA_SHANGHAI = ZoneInfo("Asia/Shanghai")
 logger = logging.getLogger(__name__)
 
@@ -44,6 +62,13 @@ class SzseTarget:
     quality_status: str
 
 
+CSI_300_TARGET = SzseTarget(
+    family_id="csi-300",
+    definition_id="csi-300-price-cny",
+    benchmark_description="沪深300指数（000300/399300）",
+    investment_scopes=("境内",),
+    quality_status="verified",
+)
 CSI_500_TARGET = SzseTarget(
     family_id="csi-500",
     definition_id="csi-500-price-cny",
@@ -70,6 +95,13 @@ OTHER_QDII_TARGET = SzseTarget(
     definition_id="other-qdii-benchmark",
     benchmark_description="各基金跟踪指数或业绩比较基准以基金合同为准",
     investment_scopes=("QDII",),
+    quality_status="unavailable",
+)
+GOLD_TARGET = SzseTarget(
+    family_id="gold",
+    definition_id="gold-spot-cny",
+    benchmark_description="黄金现货合约价格（具体合约以基金合同为准）",
+    investment_scopes=("境内",),
     quality_status="unavailable",
 )
 
@@ -175,6 +207,7 @@ def fetch_szse_funds(
     *, existing_tickers: set[str] | None = None,
     catalog_snapshot_date: date | None = None,
     catalog_source_url: str | None = None,
+    config: IndexCollectionConfig | None = None,
 ) -> tuple[list[dict[str, str]], date]:
     rows_by_ticker: dict[str, dict[str, str]] = {}
     snapshot_dates: list[date] = []
@@ -184,7 +217,8 @@ def fetch_szse_funds(
     with httpx.Client(
         trust_env=False, timeout=30, headers=headers, transport=transport
     ) as client:
-        for search_term in SZSE_SEARCH_TERMS:
+        search_terms = SZSE_SEARCH_TERMS if config is None else configured_search_terms(config)
+        for search_term in search_terms:
             try:
                 first = fetch_report_page(client, page=1, search_term=search_term)
             except (httpx.HTTPError, RuntimeError, ValueError) as exc:
@@ -216,6 +250,11 @@ def fetch_szse_funds(
         for code, name in sorted((qdii_catalog or {}).items()) if szse_available else ():
             if not code.startswith("159") or "ETF" not in name.upper() or code in rows_by_ticker:
                 continue
+            if config is not None and classify(
+                {"sys_key": code, "kzjcurl": name, "nhzs": "", "source_date": "catalog"},
+                qdii_catalog, config,
+            ) is None:
+                continue
             try:
                 report = fetch_report_page(client, page=1, search_term=code)
             except (httpx.HTTPError, RuntimeError, ValueError) as exc:
@@ -233,6 +272,11 @@ def fetch_szse_funds(
             for code, name in sorted((qdii_catalog or {}).items()):
                 if (not code.startswith("159") or "ETF" not in name.upper()
                     or code in rows_by_ticker or code in (existing_tickers or set())):
+                    continue
+                if config is not None and classify(
+                    {"sys_key": code, "kzjcurl": name, "nhzs": "", "source_date": "catalog"},
+                    qdii_catalog, config,
+                ) is None:
                     continue
                 try:
                     fund_id = validate_fund_code(client, code)
@@ -258,13 +302,34 @@ def fetch_szse_funds(
 
 def classify(
     row: dict[str, str], qdii_catalog: dict[str, str] | None = None,
+    config: IndexCollectionConfig | None = None,
+) -> SzseTarget | None:
+    target = _classify_unfiltered(row, qdii_catalog)
+    if target is None or config is None:
+        return target
+    name = f"{row['kzjcurl']} {(qdii_catalog or {}).get(row['sys_key'], '')}"
+    return target if allows(config, target.family_id, "场内") and matches_keywords(config, target.family_id, name) else None
+
+
+def _classify_unfiltered(
+    row: dict[str, str], qdii_catalog: dict[str, str] | None = None,
 ) -> SzseTarget | None:
     name = row["kzjcurl"]
     index_code = row["nhzs"].replace(" ", "").upper()
+    if index_code.startswith(("000300", "399300")):
+        if any(token in name for token in ("增强", "指增", "低波", "等权", "质量", "价值", "成长", "红利", "现金流", "策略")):
+            return None
+        return CSI_300_TARGET
     if index_code.startswith(("000905", "399905")):
         if any(token in name for token in CSI_500_EXCLUDED_TOKENS):
             return None
         return CSI_500_TARGET
+    if (
+        any(token in name for token in ("黄金ETF", "上海金ETF"))
+        and not any(token in name for token in ("黄金股", "黄金股票", "黄金产业", "黄金矿", "黄金主题", "黄金基金"))
+        and any(token in index_code for token in ("AU99", "AU999", "SHAU", "上海金", "黄金现货"))
+    ):
+        return GOLD_TARGET
     if index_code.startswith("SPXNTR"):
         return SP_500_TARGET
     if index_code == "NDX":
@@ -316,11 +381,13 @@ def ensure_szse_index_definitions(session: Session, source_time: datetime) -> No
 def sync_rows(
     session: Session, rows: list[dict[str, str]], source_time: datetime,
     qdii_catalog: dict[str, str] | None = None,
+    config: IndexCollectionConfig | None = None,
 ) -> int:
+    config = config or get_index_settings(session)
     collected_at = datetime.now(UTC)
     synced = 0
     for row in rows:
-        target = classify(row, qdii_catalog)
+        target = classify(row, qdii_catalog, config)
         if target is None:
             continue
         ticker = row["sys_key"]
@@ -408,11 +475,16 @@ def sync_rows(
 def run_sync(*, dry_run: bool = False) -> tuple[date, int]:
     from app.sync.qdii_catalog import fetch_qdii_catalog
 
-    try:
-        catalog = fetch_qdii_catalog()
-    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-        logger.warning("CSRC QDII identity lookup unavailable: %s", exc)
-        catalog = None
+    with get_session_factory()() as lookup_session:
+        config = get_index_settings(lookup_session)
+    if not any(item.on_exchange for item in config.items):
+        return datetime.now(ASIA_SHANGHAI).date(), 0
+    catalog = None
+    if any(allows(config, family_id, "场内") for family_id in ("sp-500", "nasdaq-100", "other-qdii")):
+        try:
+            catalog = fetch_qdii_catalog()
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            logger.warning("CSRC QDII identity lookup unavailable: %s", exc)
     qdii_catalog = catalog.names if catalog else {}
     with get_session_factory()() as lookup_session:
         existing_tickers = set(lookup_session.scalars(
@@ -423,9 +495,10 @@ def run_sync(*, dry_run: bool = False) -> tuple[date, int]:
         existing_tickers=existing_tickers,
         catalog_snapshot_date=catalog.snapshot_date if catalog else None,
         catalog_source_url=catalog.source_url if catalog else None,
+        config=config,
     )
     source_time = datetime.combine(snapshot_date, time.min, tzinfo=ASIA_SHANGHAI)
-    target_tickers = [row["sys_key"] for row in rows if classify(row, qdii_catalog) is not None]
+    target_tickers = [row["sys_key"] for row in rows if classify(row, qdii_catalog, config) is not None]
     headers = {"User-Agent": "investment-journal/0.1"}
     transport = httpx.HTTPTransport(retries=2)
     with get_session_factory()() as session, httpx.Client(
@@ -434,7 +507,7 @@ def run_sync(*, dry_run: bool = False) -> tuple[date, int]:
         transport=transport,
     ) as client:
         ensure_szse_index_definitions(session, source_time)
-        count = sync_rows(session, rows, source_time, qdii_catalog)
+        count = sync_rows(session, rows, source_time, qdii_catalog, config)
         fee_count, fee_failures = sync_target_fees(
             session, client, target_tickers, datetime.now(UTC)
         )

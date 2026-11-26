@@ -56,14 +56,14 @@ function ReturnValue({ value }: { value: number | null }) {
   return <span className={value === null ? "muted" : value >= 0 ? "positive" : "negative"}>{formatPercent(value)}</span>;
 }
 
-function DeviationBadge({ fund, onOpen }: { fund: FundComparisonRow; onOpen: () => void }) {
+function DeviationBadge({ fund, onOpen, showLabel = true }: { fund: FundComparisonRow; onOpen: () => void; showLabel?: boolean }) {
   if (fund.estimatedDeviation === null) return null;
   return (
     <div className="deviation-inline">
-      <em className={fund.estimatedDeviation >= 0 ? "warn" : "negative"}
+      <strong className={fund.estimatedDeviation >= 0 ? "warn" : "negative"}
         title={fund.deviationNavDate ? `采用 ${fund.closeDate} 收盘价和 ${fund.deviationNavDate} 正式净值` : undefined}>
-        偏离 {formatPercent(fund.estimatedDeviation)}
-      </em>
+        {showLabel && "偏离 "}{formatPercent(fund.estimatedDeviation)}
+      </strong>
       <button className="deviation-chart-trigger" type="button" onClick={onOpen}
         aria-label={`查看${fund.displayName}近一年偏离率走势`} title="查看偏离率走势">
         <TrendIcon />
@@ -520,11 +520,8 @@ export function FundTable({
 
 export function FundCards({
   funds,
-  selected,
-  onToggle,
   onTagsSave,
   tagSavingCodes,
-  onOpenShareClassHelp,
 }: FundListProps) {
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [deviationFund, setDeviationFund] = useState<FundComparisonRow | null>(null);
@@ -535,26 +532,20 @@ export function FundCards({
     <>
       <div className="fund-cards">
       {funds.map((fund) => {
-        const isSelected = selected.includes(fund.code);
         const detailUrl = getFundDetailUrl(fund);
         return (
-          <article className={`fund-card ${isSelected ? "selected" : ""}`} key={fund.id}>
+          <article className="fund-card" key={fund.id}>
             <div className="card-head">
-              <SelectBox checked={isSelected} disabled={!isSelected && selected.length >= 4} onChange={() => onToggle(fund.code)} label={`选择${fund.displayName}`} />
               <div>
                 <div className="card-fund-name-row">
-                  <strong>{fund.displayName}</strong>
-                  {fund.tradingVenue === "场外" && (
-                    <button
-                      className="context-help-button"
-                      type="button"
-                      aria-label="查看基金份额说明"
-                      title="查看基金份额说明"
-                      onClick={onOpenShareClassHelp}
-                    >
-                      ?
-                    </button>
-                  )}
+                  <div className="card-fund-title">
+                    <strong>{fund.displayName}</strong>
+                  </div>
+                  <FundEditButton
+                    fund={fund}
+                    saving={tagSavingCodes.includes(fund.code)}
+                    onClick={() => setEditingCode(fund.code)}
+                  />
                 </div>
                 <span>
                   {detailUrl ? (
@@ -571,29 +562,30 @@ export function FundCards({
                   {" · "}{fund.fundCompany}
                 </span>
                 <FundUserTags fund={fund} />
-                <FundEditButton
-                  fund={fund}
-                  saving={tagSavingCodes.includes(fund.code)}
-                  onClick={() => setEditingCode(fund.code)}
-                />
               </div>
             </div>
             <div className="card-primary">
               <div><small>近1年收益</small><ReturnValue value={getReturn(fund, "1年")} /></div>
               <div><small>今年来</small><ReturnValue value={getReturn(fund, "今年来")} /></div>
               <div><small>运作费率</small><strong>{fund.expenseRate === null ? "—" : `${fund.expenseRate.toFixed(2)}%`}</strong></div>
+              <div><small>规模</small><strong>{fund.scaleBillionCny?.toFixed(2) ?? "—"} 亿</strong></div>
             </div>
             <div className="card-details">
               <div>
                 <span>最新净值</span>
                 <div className="card-nav-value">
-                  <strong>{formatNumber(fund.nav)}</strong>
+                  <div className="card-price-value">
+                    {fund.navDate && <small title={fund.navDate}>{formatDataDate(fund.navDate)}</small>}
+                    <strong>{formatNumber(fund.nav)}</strong>
+                  </div>
                   <SubscriptionTags fund={fund} />
                 </div>
               </div>
-              {fund.closePrice !== null && <div><span>收盘价</span><strong>{formatNumber(fund.closePrice, 3)}</strong></div>}
-              {fund.estimatedDeviation !== null && <div className="card-deviation-row"><DeviationBadge fund={fund} onOpen={() => setDeviationFund(fund)} /></div>}
-              <div><span>规模</span><strong>{fund.scaleBillionCny?.toFixed(2) ?? "—"} 亿</strong></div>
+              {fund.closePrice !== null && <div><span>收盘价</span><div className="card-price-value">
+                {fund.closeDate && <small title={fund.closeDate}>{formatDataDate(fund.closeDate)}</small>}
+                <strong>{formatNumber(fund.closePrice, 3)}</strong>
+              </div></div>}
+              {fund.estimatedDeviation !== null && <div className="card-deviation-row"><span>偏离</span><DeviationBadge fund={fund} onOpen={() => setDeviationFund(fund)} showLabel={false} /></div>}
               <div><span>近1月</span><ReturnValue value={getReturn(fund, "1月")} /></div>
               <div><span>近3月</span><ReturnValue value={getReturn(fund, "3月")} /></div>
               <div><span>近6月</span><ReturnValue value={getReturn(fund, "6月")} /></div>

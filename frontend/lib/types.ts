@@ -70,6 +70,19 @@ export interface IndexSummary {
   status: DataStatus;
 }
 
+export interface IndexCollectionItem {
+  id: string;
+  name: string;
+  order: number;
+  onExchange: boolean;
+  offExchange: boolean;
+  keywords: string;
+}
+
+export interface IndexCollectionConfig {
+  items: IndexCollectionItem[];
+}
+
 export interface MetricValue {
   period: string;
   value: number | null;

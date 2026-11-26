@@ -27,6 +27,17 @@ def test_classifies_exact_csi_500_and_excludes_enhanced() -> None:
     assert classify(row("中证500增强ETF景顺", "000905")) is None
 
 
+def test_classifies_csi_300_etf_without_variants() -> None:
+    assert classify(row("沪深300ETF", "399300 沪深300")).family_id == "csi-300"
+    assert classify(row("沪深300增强ETF", "399300")) is None
+
+
+def test_classifies_physical_gold_but_not_gold_stocks() -> None:
+    assert classify(row("黄金ETF", "Au9999")).family_id == "gold"
+    assert classify(row("上海金ETF", "SHAU")).family_id == "gold"
+    assert classify(row("黄金股ETF", "930719")) is None
+
+
 def test_classifies_sp500_net_return_separately() -> None:
     target = classify(row("标普500ETF华夏", "SPXNTR"))
     assert target is not None

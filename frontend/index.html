@@ -8,6 +8,16 @@
       content="投资研究、知识沉淀与资产复盘。"
     />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script>
+      // Apply before CSS/React loads to avoid a light flash on dark-mode visits.
+      (() => {
+        let theme = "system";
+        try { theme = localStorage.getItem("investment-journal-theme") || "system"; } catch {}
+        document.documentElement.dataset.theme = theme === "dark" ||
+          (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+          ? "dark" : "light";
+      })();
+    </script>
     <title>投资札记 · 研究、沉淀、复盘</title>
   </head>
   <body>

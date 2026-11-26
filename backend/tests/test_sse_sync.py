@@ -25,6 +25,18 @@ def test_classifies_exact_csi_500_etf() -> None:
     assert target.family_id == "csi-500"
 
 
+def test_classifies_csi_300_etf_without_variants() -> None:
+    assert classify(row("沪深300指数", "沪深300ETF华泰柏瑞")).family_id == "csi-300"
+    assert classify(row("沪深300低波动指数", "沪深300低波ETF")) is None
+
+
+def test_classifies_physical_gold_but_not_gold_stocks() -> None:
+    assert classify({**row("-", "黄金ETF华安"), "FUND_CODE": "518880"}).family_id == "gold"
+    assert classify({**row("-", "上海金ETF建信"), "FUND_CODE": "518860"}).family_id == "gold"
+    assert classify({**row("-", "金ETF富国"), "FUND_CODE": "518680"}).family_id == "gold"
+    assert classify({**row("中证沪深港黄金产业股票指数", "黄金股ETF华夏"), "FUND_CODE": "517520"}) is None
+
+
 def test_excludes_csi_500_enhanced_and_variant_indices() -> None:
     assert classify(row("中证小盘500指数", "中证500增强ETF南方")) is None
     assert classify(row("中证500等权重指数", "500等权ETF前海开源")) is None

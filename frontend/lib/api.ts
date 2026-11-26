@@ -13,6 +13,7 @@ import type {
   FundTag,
   FundTagResponse,
   IndexSummary,
+  IndexCollectionConfig,
   InvestmentNote,
   InvestmentNotePayload,
   KnowledgeCategoryOrder,
@@ -46,6 +47,7 @@ export type SyncTaskSnapshot = {
 };
 export type SyncHistoryItem = {
   time: string;
+  durationSeconds: number | null;
   result: "succeeded" | "failed" | "stopped";
   method: "scheduled" | "dialog" | "terminal";
   collectionScope?: "full" | "nav_only" | null;
@@ -119,6 +121,14 @@ async function postJson<T>(path: string): Promise<T> {
 
 export function getIndices(signal?: AbortSignal): Promise<IndexSummary[]> {
   return getJson<IndexSummary[]>("/indices", signal);
+}
+
+export function getIndexSettings(signal?: AbortSignal): Promise<IndexCollectionConfig> {
+  return getJson<IndexCollectionConfig>("/index-settings", signal);
+}
+
+export function saveIndexSettings(payload: IndexCollectionConfig): Promise<IndexCollectionConfig> {
+  return putJson<IndexCollectionConfig>("/index-settings", payload);
 }
 
 export function getFundBlacklist(signal?: AbortSignal): Promise<FundBlacklist> {
