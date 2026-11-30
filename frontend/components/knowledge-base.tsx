@@ -25,7 +25,6 @@ import { NoteSelect } from "./investment-notes";
 import { MarkdownRenderer } from "./markdown-renderer";
 import { MarkdownToc } from "./markdown-toc";
 
-const DEFAULT_CATEGORIES = ["资产配置", "利率", "债券", "黄金", "红利策略", "交易工具"];
 const ARTICLE_HASH_PATTERN = /^#knowledge\/article\/(\d+)$/;
 
 function articleIdFromUrl() {
@@ -49,7 +48,7 @@ type DropTarget =
   | null;
 type ArticleDraft = KnowledgeArticlePayload;
 
-function emptyDraft(categoryOptions: ContentOptionItem[] = DEFAULT_CATEGORIES.map((value) => ({ id: null, value }))): ArticleDraft {
+function emptyDraft(categoryOptions: ContentOptionItem[] = []): ArticleDraft {
   const category = categoryOptions[0];
   return {
     title: "",
@@ -112,7 +111,7 @@ export function KnowledgeBase() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
-  const [categoryOptions, setCategoryOptions] = useState<ContentOptionItem[]>(DEFAULT_CATEGORIES.map((value) => ({ id: null, value })));
+  const [categoryOptions, setCategoryOptions] = useState<ContentOptionItem[]>([]);
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const [reordering, setReordering] = useState(false);
   const [dragItem, setDragItem] = useState<DragItem | null>(null);
@@ -356,6 +355,16 @@ export function KnowledgeBase() {
         })),
     };
     try {
+      const latestCategories = (await getContentOptions("knowledge_category")).items;
+      setCategoryOptions(latestCategories);
+      const selectedCategory = latestCategories.find((item) => (
+        item.id === draft.categoryOptionId && item.value === payload.category
+      )) ?? latestCategories.find((item) => item.value === payload.category);
+      if (!selectedCategory || selectedCategory.id === null) {
+        setError("所选分类已调整，请重新选择分类后保存。正文已保留。");
+        return;
+      }
+      payload.categoryOptionId = selectedCategory.id;
       const saved = currentEditing === "new"
         ? await createKnowledgeArticle(payload)
         : await updateKnowledgeArticle(currentEditing.id, payload);
@@ -617,7 +626,7 @@ export function KnowledgeBase() {
             <h1 id="knowledge-title">投资手册</h1>
           </div>
           <div className="knowledge-heading-actions">
-            <button className="knowledge-new-button" type="button" onClick={startNew}>
+            <button className="knowledge-new-button" type="button" disabled={loading || categoryOptions.length === 0} onClick={startNew}>
               ＋ 新建文章
             </button>
             <button className="content-options-button" type="button" onClick={() => setManagingCategories(true)} aria-label="管理投资手册" title="管理投资手册">

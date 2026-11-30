@@ -638,8 +638,11 @@ export function ComparisonDashboard() {
     try {
       const items = await getTaggedFunds(tag, controller.signal);
       if (taggedFundsController.current !== controller) return;
+      const order = indexSettings
+        ? Object.fromEntries(indexSettings.items.map((item, position) => [item.id, position]))
+        : INDEX_ORDER;
       const taggedItems = items.sort((left, right) => (
-        (INDEX_ORDER[left.indexId] ?? 99) - (INDEX_ORDER[right.indexId] ?? 99)
+        (order[left.indexId] ?? 99) - (order[right.indexId] ?? 99)
         || left.tradingVenue.localeCompare(right.tradingVenue, "zh-CN")
         || left.displayName.localeCompare(right.displayName, "zh-CN")
         || left.code.localeCompare(right.code)

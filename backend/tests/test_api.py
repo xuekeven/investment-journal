@@ -395,6 +395,32 @@ def test_option_renames_follow_ids_in_notes_and_knowledge() -> None:
     ).status_code == 200
 
 
+def test_knowledge_article_rejects_stale_category_without_server_error() -> None:
+    options = client.get("/api/v1/content-options/knowledge_category").json()["items"]
+    valid_category = options[0]
+    stale_payload = {
+        "title": "失效分类测试",
+        "category": valid_category["value"],
+        "categoryOptionId": 999_999_999,
+        "contentMarkdown": "测试正文",
+    }
+    response = client.post("/api/v1/knowledge", json=stale_payload)
+    assert response.status_code == 422
+    assert "选项不存在" in response.json()["detail"]
+
+    created = client.post(
+        "/api/v1/knowledge",
+        json={**stale_payload, "categoryOptionId": valid_category["id"]},
+    )
+    assert created.status_code == 201
+    article_id = created.json()["id"]
+    try:
+        updated = client.put(f"/api/v1/knowledge/{article_id}", json=stale_payload)
+        assert updated.status_code == 422
+    finally:
+        assert client.delete(f"/api/v1/knowledge/{article_id}").status_code == 200
+
+
 def test_knowledge_articles_round_trip() -> None:
     created = client.post(
         "/api/v1/knowledge",

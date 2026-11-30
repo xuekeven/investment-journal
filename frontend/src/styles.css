@@ -937,6 +937,9 @@ a { color: inherit; text-decoration: none; }
 .notes-sidebar { min-height: 0; overflow: hidden; border-right: 1px solid var(--line); background: var(--theme-surface-soft, #f8faf8); }
 .notes-sidebar-summary { height: 56px; padding: 0 20px; display: flex; align-items: center; justify-content: flex-start; gap: 8px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 14px; }
 .notes-sidebar-summary strong { min-width: 25px; height: 25px; padding: 0 6px; display: grid; place-items: center; border-radius: 8px; color: var(--green-dark); background: var(--green-soft); font-size: 12px; }
+.notes-calendar-button { width: 34px; height: 34px; margin-left: auto; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 9px; color: var(--theme-muted, #68766f); background: var(--panel); cursor: pointer; }
+.notes-calendar-button:hover, .notes-calendar-button:focus-visible { color: var(--green-dark); border-color: var(--theme-border-accent, #9ac8ab); background: var(--green-soft); }
+.notes-calendar-button svg { width: 18px; height: 18px; }
 .notes-timeline { height: calc(100% - 56px); padding: 14px 12px 28px; overflow-y: auto; }
 .notes-timeline section + section { margin-top: 20px; }
 .notes-timeline h2 { margin: 0 8px 8px; color: var(--ink); font-size: 16px; letter-spacing: .08em; }
@@ -948,7 +951,6 @@ a { color: inherit; text-decoration: none; }
 .notes-timeline button strong { overflow: hidden; color: var(--ink); font-size: 12px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .notes-timeline button small { color: var(--theme-muted, #929c97); font-size: 10px; }
 .notes-timeline .notes-pinned-group { margin: 0 0 20px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
-.notes-timeline .notes-pinned-group button span { color: var(--green-dark); font-family: inherit; font-weight: 700; }
 .notes-empty-list { margin: 36px 0; color: var(--theme-muted, #98a19d); font-size: 12px; text-align: center; }
 .note-panel { min-width: 0; min-height: 0; position: relative; overflow-y: auto; background: var(--theme-surface, white); }
 .notes-error { margin: 16px 24px 0; padding: 10px 12px; border-radius: 9px; color: var(--red); background: var(--theme-red-soft, #fdf0ee); font-size: 12px; }
@@ -1459,6 +1461,15 @@ a { color: inherit; text-decoration: none; }
   box-shadow: 0 24px 80px rgba(15,31,24,.28);
 }
 .content-option-dialog form { padding: 28px 30px 30px; }
+.content-option-dialog.notes-calendar-dialog { width: min(420px, 100%); }
+.notes-calendar-head { padding: 24px 24px 18px; border-bottom: 1px solid var(--line); }
+.notes-calendar-content { padding: 18px 24px 26px; }
+.notes-calendar-content > p { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+.notes-calendar-dialog .note-calendar { width: 100%; max-width: 360px; margin: 0 auto; padding: 0; position: static; border: 0; background: transparent; box-shadow: none; }
+.notes-calendar-dialog .note-calendar-days button:disabled { color: var(--theme-muted, #a9b2ac); cursor: default; }
+.notes-calendar-dialog .note-calendar-days button.has-notes { color: var(--green-dark); background: var(--green-soft); font-weight: 700; }
+.notes-calendar-dialog .note-calendar-days button.has-notes:hover { color: white; background: var(--green); }
+.notes-calendar-dialog .note-calendar-days button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .content-option-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .content-option-head h2 { margin: 7px 0 0; color: var(--ink); font-size: 22px; }
 .content-option-head .icon-button { width: 38px; height: 38px; padding: 0; flex: 0 0 38px; }
@@ -3312,6 +3323,7 @@ a { color: inherit; text-decoration: none; }
     border: 1px solid var(--line); border-radius: 9px; color: var(--green-dark);
     background: var(--panel); font: inherit; font-size: 12px; font-weight: 650; line-height: 1; cursor: pointer;
   }
+  .notes-sidebar-summary .notes-directory-toggle { margin-left: 0; }
   .notes-directory-toggle svg, .knowledge-directory-toggle svg { width: 16px; height: 16px; display: block; }
   .notes-sidebar.open .notes-directory-toggle, .knowledge-sidebar.open .knowledge-directory-toggle { width: 34px; padding: 0; }
   .notes-sidebar:not(.open) .notes-timeline, .knowledge-sidebar:not(.open) .knowledge-catalog { display: none; }
@@ -3374,6 +3386,7 @@ a { color: inherit; text-decoration: none; }
   .blacklist-form, .blacklist-content { min-height: 0; flex: 1; }
   .comparison-scroll, .comparison-state { min-height: 0; flex: 1; }
   .note-delete-dialog { display: flex; flex-direction: column; overflow-y: auto; }
+  .content-option-dialog.notes-calendar-dialog { width: 100%; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; }
   .note-delete-actions { margin-top: auto; padding-top: 24px; }
   .notes-sidebar.open, .knowledge-sidebar.open {
     padding: 0; place-items: stretch; background: var(--panel); backdrop-filter: none;

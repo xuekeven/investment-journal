@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { createPortal } from "react-dom";
 
 import {
   createInvestmentNote,
@@ -18,7 +19,7 @@ import type {
   ContentOptionItem,
 } from "@/lib/types";
 import { ContentOptionDialog } from "./content-option-dialog";
-import { CloseIcon, PinIcon, SearchIcon, SettingsIcon } from "./icons";
+import { CalendarIcon, CloseIcon, PinIcon, SearchIcon, SettingsIcon } from "./icons";
 import { MarkdownRenderer } from "./markdown-renderer";
 
 const CATEGORY_OPTIONS: InvestmentNoteCategory[] = ["实时", "长期"];
@@ -158,7 +159,7 @@ export function NoteDateField({ value, open, onOpenChange, onChange, required = 
         if (!open && /^\d{4}-\d{2}/.test(value)) setCursor(value.slice(0, 7));
         onOpenChange(!open);
       }}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v3M17 3v3M4.5 9h15M6 5h12a2 2 0 0 1 2 2v12H4V7a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+        <CalendarIcon />
       </button>
       {open && (
         <div className="note-calendar">
@@ -177,6 +178,80 @@ export function NoteDateField({ value, open, onOpenChange, onChange, required = 
         </div>
       )}
     </div>
+  );
+}
+
+function NoteCalendarDialog({
+  notes,
+  initialMonth,
+  onSelect,
+  onClose,
+}: {
+  notes: InvestmentNote[];
+  initialMonth: string;
+  onSelect: (note: InvestmentNote) => void;
+  onClose: () => void;
+}) {
+  const [cursor, setCursor] = useState(initialMonth);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const notesByDate = useMemo(() => {
+    const grouped = new Map<string, InvestmentNote[]>();
+    for (const note of notes) grouped.set(note.noteDate, [...(grouped.get(note.noteDate) ?? []), note]);
+    return grouped;
+  }, [notes]);
+  const [cursorYear, cursorMonth] = cursor.split("-").map(Number);
+  const leadingDays = new Date(cursorYear, cursorMonth - 1, 1).getDay();
+  const dayCount = new Date(cursorYear, cursorMonth, 0).getDate();
+  const days = [...Array.from({ length: leadingDays }, () => null), ...Array.from({ length: dayCount }, (_, index) => index + 1)];
+
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => { window.removeEventListener("keydown", closeOnEscape); previousFocus?.focus(); };
+  }, [onClose]);
+
+  function moveMonth(offset: number) {
+    const next = new Date(cursorYear, cursorMonth - 1 + offset, 1);
+    setCursor(next.getFullYear() + "-" + String(next.getMonth() + 1).padStart(2, "0"));
+  }
+
+  return createPortal(
+    <div className="content-option-overlay" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="content-option-dialog notes-calendar-dialog" role="dialog" aria-modal="true" aria-labelledby="notes-calendar-title">
+        <header className="content-option-head notes-calendar-head">
+          <div><span className="section-kicker">按日期查看</span><h2 id="notes-calendar-title">笔记日历</h2></div>
+          <button ref={closeButtonRef} className="icon-button" type="button" onClick={onClose} aria-label="关闭笔记日历"><CloseIcon /></button>
+        </header>
+        <div className="notes-calendar-content">
+          <p>绿色日期有笔记，点击日期查看。</p>
+          <div className="note-calendar">
+            <header>
+              <button type="button" aria-label="上个月" onClick={() => moveMonth(-1)}>‹</button>
+              <strong>{cursorYear}年{String(cursorMonth).padStart(2, "0")}月</strong>
+              <button type="button" aria-label="下个月" onClick={() => moveMonth(1)}>›</button>
+            </header>
+            <div className="note-calendar-week">{["日", "一", "二", "三", "四", "五", "六"].map((item) => <span key={item}>{item}</span>)}</div>
+            <div className="note-calendar-days">
+              {days.map((day, index) => {
+                if (!day) return <i key={`empty-${index}`} />;
+                const date = `${cursor}-${String(day).padStart(2, "0")}`;
+                const datedNotes = notesByDate.get(date) ?? [];
+                return (
+                  <button key={date} className={datedNotes.length ? "has-notes" : ""} type="button" disabled={datedNotes.length === 0}
+                    aria-label={`${cursorYear}年${cursorMonth}月${day}日${datedNotes.length ? `，${datedNotes.length}篇笔记` : "，无笔记"}`}
+                    onClick={() => onSelect(datedNotes[0])}>{day}</button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>,
+    document.body,
   );
 }
 
@@ -238,6 +313,7 @@ export function InvestmentNotes() {
   const [year, setYear] = useState("全部");
   const [source, setSource] = useState("全部");
   const [mobileDirectoryOpen, setMobileDirectoryOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [openSelect, setOpenSelect] = useState<string | null>(null);
   const [editing, setEditing] = useState<"new" | number | null>(null);
   const [managingSources, setManagingSources] = useState(false);
@@ -544,7 +620,7 @@ export function InvestmentNotes() {
         <div className="notes-layout">
           <aside ref={directoryRef} className={`notes-sidebar${mobileDirectoryOpen ? " open" : ""}`} aria-label="笔记目录" role={mobileDirectoryOpen ? "dialog" : undefined} aria-modal={mobileDirectoryOpen ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget) setMobileDirectoryOpen(false); }}>
             <div className="notes-directory-panel">
-            <div className="notes-sidebar-summary"><span>笔记目录</span><strong>{filteredNotes.length}</strong><button className="notes-directory-toggle" type="button" aria-label={mobileDirectoryOpen ? "关闭笔记目录" : undefined} aria-expanded={mobileDirectoryOpen} aria-controls="notes-mobile-timeline" onClick={() => setMobileDirectoryOpen((current) => !current)}>{mobileDirectoryOpen ? <CloseIcon /> : "选择笔记"}</button></div>
+            <div className="notes-sidebar-summary"><span>笔记目录</span><strong>{filteredNotes.length}</strong><button className="notes-calendar-button" type="button" aria-label="打开笔记日历" title="笔记日历" onClick={() => { setMobileDirectoryOpen(false); setCalendarOpen(true); }}><CalendarIcon /></button><button className="notes-directory-toggle" type="button" aria-label={mobileDirectoryOpen ? "关闭笔记目录" : undefined} aria-expanded={mobileDirectoryOpen} aria-controls="notes-mobile-timeline" onClick={() => setMobileDirectoryOpen((current) => !current)}>{mobileDirectoryOpen ? <CloseIcon /> : "选择笔记"}</button></div>
             <div className="notes-timeline" id="notes-mobile-timeline">
               {pinnedNotes.length > 0 && (
                 <section className="notes-pinned-group" aria-label="置顶笔记">
@@ -553,7 +629,7 @@ export function InvestmentNotes() {
                         setActiveId(note.id); setEditing(null); setError(null); setMobileDirectoryOpen(false);
                         window.requestAnimationFrame(() => document.getElementById("note-reader-" + note.id)?.scrollIntoView({ behavior: "smooth", block: "start" }));
                       }}>
-                      <span>置顶</span><strong>{note.title}</strong>
+                      <span>{formatNoteDate(note.noteDate).short}</span><strong>{note.title}</strong>
                     </button>
                   ))}
                 </section>
@@ -603,6 +679,24 @@ export function InvestmentNotes() {
           </article>
         </div>
       </section>
+
+      {calendarOpen && (
+        <NoteCalendarDialog
+          notes={notes}
+          initialMonth={activeNote?.noteDate.slice(0, 7) ?? today().slice(0, 7)}
+          onClose={() => setCalendarOpen(false)}
+          onSelect={(note) => {
+            setCategory(note.category);
+            setYear("全部");
+            setSource("全部");
+            setQuery("");
+            setActiveId(note.id);
+            setPendingScrollId(note.id);
+            setMobileDirectoryOpen(false);
+            setCalendarOpen(false);
+          }}
+        />
+      )}
 
       {editing !== null && (
         <div className="note-editor-overlay" role="presentation">

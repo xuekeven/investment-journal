@@ -737,6 +737,16 @@ class SampleFundRepository(FundRepository):
             if article.id != article_id:
                 continue
             values = _normalized_knowledge_values(payload)
+            if payload.category_option_id is not None:
+                try:
+                    category_index = self._content_option_ids[ContentOptionType.KNOWLEDGE_CATEGORY].index(
+                        payload.category_option_id
+                    )
+                except ValueError as exc:
+                    raise ValueError("选项不存在或不属于当前类型") from exc
+                values["category"] = self._content_options[
+                    ContentOptionType.KNOWLEDGE_CATEGORY
+                ][category_index]
             if values["category"] != article.category:
                 category_matches = [
                     item for item in self._knowledge_articles

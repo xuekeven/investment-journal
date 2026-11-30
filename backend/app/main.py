@@ -400,7 +400,10 @@ def create_knowledge_article(
     payload: KnowledgeArticleCreate,
     repository: RepositoryDep,
 ) -> KnowledgeArticleItem:
-    return repository.create_knowledge_article(payload)
+    try:
+        return repository.create_knowledge_article(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.put(
@@ -426,7 +429,10 @@ def update_knowledge_article(
     payload: KnowledgeArticleUpdate,
     repository: RepositoryDep,
 ) -> KnowledgeArticleItem:
-    article = repository.update_knowledge_article(article_id, payload)
+    try:
+        article = repository.update_knowledge_article(article_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if article is None:
         raise HTTPException(status_code=404, detail="Knowledge article not found")
     return article
