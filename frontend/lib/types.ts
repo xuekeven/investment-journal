@@ -215,6 +215,7 @@ export interface InvestmentNotePayload {
   category: InvestmentNoteCategory;
   action: InvestmentNoteAction | null;
   isPinned: boolean;
+  isArchived: boolean;
   sourceName: string | null;
   sourceOptionId: number | null;
   sourceUrl: string | null;

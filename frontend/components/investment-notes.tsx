@@ -19,7 +19,7 @@ import type {
   ContentOptionItem,
 } from "@/lib/types";
 import { ContentOptionDialog } from "./content-option-dialog";
-import { CalendarIcon, CloseIcon, PinIcon, SearchIcon, SettingsIcon } from "./icons";
+import { ArchiveIcon, CalendarIcon, CloseIcon, PinIcon, SearchIcon, SettingsIcon } from "./icons";
 import { MarkdownRenderer } from "./markdown-renderer";
 
 const CATEGORY_OPTIONS: InvestmentNoteCategory[] = ["实时", "长期"];
@@ -37,7 +37,7 @@ function emptyDraft(sourceOptions: ContentOptionItem[] = DEFAULT_SOURCE_OPTIONS.
   const source = sourceOptions[0];
   return {
     noteDate: today(), title: "", category: "长期", action: null,
-    isPinned: false,
+    isPinned: false, isArchived: false,
     sourceName: source?.value ?? "", sourceOptionId: source?.id ?? null, sourceUrl: "", sourceExcerpt: "", ownSummary: "",
     contentMarkdown: "", tags: "",
   };
@@ -50,6 +50,7 @@ function noteToDraft(note: InvestmentNote): NoteDraft {
     category: note.category,
     action: note.action,
     isPinned: note.isPinned,
+    isArchived: note.isArchived,
     sourceName: note.sourceName ?? "",
     sourceOptionId: note.sourceOptionId,
     sourceUrl: note.sourceUrl ?? "",
@@ -262,9 +263,10 @@ type NoteReaderProps = {
   onEdit: (note: InvestmentNote) => void;
   onDelete: (note: InvestmentNote) => void;
   onTogglePin: (note: InvestmentNote) => void;
+  onToggleArchive: (note: InvestmentNote) => void;
 };
 
-function NoteReader({ note, active, saving, onEdit, onDelete, onTogglePin }: NoteReaderProps) {
+function NoteReader({ note, active, saving, onEdit, onDelete, onTogglePin, onToggleArchive }: NoteReaderProps) {
   return (
     <section id={`note-reader-${note.id}`} className={`note-reader ${active ? "active" : ""}`}>
       <header className="note-reader-head">
@@ -276,6 +278,7 @@ function NoteReader({ note, active, saving, onEdit, onDelete, onTogglePin }: Not
                 {note.sourceUrl ? <a href={note.sourceUrl} target="_blank" rel="noreferrer">{note.sourceName}</a> : <strong>{note.sourceName}</strong>}
               </span>
             )}
+            {note.isArchived && <span className="note-archive-label">已归档</span>}
             <button
               className={`note-pin-button${note.isPinned ? " active" : ""}`}
               type="button"
@@ -295,6 +298,7 @@ function NoteReader({ note, active, saving, onEdit, onDelete, onTogglePin }: Not
         </div>
         <div className="note-reader-actions">
           <button type="button" onClick={() => onEdit(note)}>编辑</button>
+          <button type="button" disabled={saving} onClick={() => onToggleArchive(note)}>{note.isArchived ? "取消归档" : "归档"}</button>
           <button className="danger" type="button" disabled={saving} onClick={() => onDelete(note)}>删除</button>
         </div>
       </header>
@@ -314,6 +318,7 @@ export function InvestmentNotes() {
   const [source, setSource] = useState("全部");
   const [mobileDirectoryOpen, setMobileDirectoryOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [openSelect, setOpenSelect] = useState<string | null>(null);
   const [editing, setEditing] = useState<"new" | number | null>(null);
   const [managingSources, setManagingSources] = useState(false);
@@ -407,20 +412,24 @@ export function InvestmentNotes() {
     };
   }, [deleteTarget, saving]);
 
+  const visibleNotes = useMemo(
+    () => notes.filter((note) => showArchived || !note.isArchived),
+    [notes, showArchived],
+  );
   const years = useMemo(
-    () => Array.from(new Set(notes.map((note) => note.noteDate.slice(0, 4)))).sort().reverse(),
-    [notes],
+    () => Array.from(new Set(visibleNotes.map((note) => note.noteDate.slice(0, 4)))).sort().reverse(),
+    [visibleNotes],
   );
   const sources = useMemo(() => {
     const usedSources = new Set(
-      notes.map((note) => note.sourceName).filter((value): value is string => Boolean(value)),
+      visibleNotes.map((note) => note.sourceName).filter((value): value is string => Boolean(value)),
     );
     const configuredSources = sourceOptions.map((item) => item.value).filter((value) => usedSources.has(value));
     const historicalSources = Array.from(usedSources)
       .filter((value) => !sourceOptions.some((item) => item.value === value))
       .sort((left, right) => left.localeCompare(right, "zh-CN"));
     return [...configuredSources, ...historicalSources];
-  }, [notes, sourceOptions]);
+  }, [visibleNotes, sourceOptions]);
 
   const noteSourceOptions = useMemo(
     () => Array.from(new Set([...(draft.sourceName ? [draft.sourceName] : []), ...sourceOptions.map((item) => item.value)])),
@@ -429,7 +438,7 @@ export function InvestmentNotes() {
 
   const filteredNotes = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase("zh-CN");
-    return notes.filter((note) => {
+    return visibleNotes.filter((note) => {
       if (note.category !== category) return false;
       if (year !== "全部" && !note.noteDate.startsWith(year)) return false;
       if (source !== "全部" && note.sourceName !== source) return false;
@@ -440,7 +449,7 @@ export function InvestmentNotes() {
       ].filter(Boolean).join(" ").toLocaleLowerCase("zh-CN");
       return searchable.includes(normalizedQuery);
     });
-  }, [category, notes, query, source, year]);
+  }, [category, visibleNotes, query, source, year]);
 
   const groupedNotes = useMemo(() => {
     const groups = new Map<string, InvestmentNote[]>();
@@ -510,7 +519,7 @@ export function InvestmentNotes() {
   }, [filteredNotes]);
 
   function startNew() {
-    setDraft(emptyDraft(sourceOptions)); setEditing("new"); setOpenSelect(null); setError(null);
+    setDraft({ ...emptyDraft(sourceOptions), category }); setEditing("new"); setOpenSelect(null); setError(null);
   }
 
   function startEdit(note: InvestmentNote) {
@@ -571,6 +580,26 @@ export function InvestmentNotes() {
     } finally { setSaving(false); }
   }
 
+  async function toggleArchived(note: InvestmentNote) {
+    setSaving(true); setError(null);
+    try {
+      const saved = await updateInvestmentNote(note.id, {
+        ...draftToPayload(noteToDraft(note)),
+        isArchived: !note.isArchived,
+      });
+      setNotes((current) => sortNotes(current.map((item) => item.id === saved.id ? saved : item)));
+      if (saved.isArchived && !showArchived) {
+        setActiveId(null);
+        setPendingScrollId(null);
+      } else {
+        setActiveId(saved.id);
+        setPendingScrollId(saved.id);
+      }
+    } catch {
+      setError(note.isArchived ? "取消归档失败，请稍后重试。" : "归档失败，请稍后重试。");
+    } finally { setSaving(false); }
+  }
+
   return (
     <main className="notes-page">
       <section className="notes-workspace page-width" aria-labelledby="notes-title">
@@ -620,7 +649,7 @@ export function InvestmentNotes() {
         <div className="notes-layout">
           <aside ref={directoryRef} className={`notes-sidebar${mobileDirectoryOpen ? " open" : ""}`} aria-label="笔记目录" role={mobileDirectoryOpen ? "dialog" : undefined} aria-modal={mobileDirectoryOpen ? true : undefined} onClick={(event) => { if (event.target === event.currentTarget) setMobileDirectoryOpen(false); }}>
             <div className="notes-directory-panel">
-            <div className="notes-sidebar-summary"><span>笔记目录</span><strong>{filteredNotes.length}</strong><button className="notes-calendar-button" type="button" aria-label="打开笔记日历" title="笔记日历" onClick={() => { setMobileDirectoryOpen(false); setCalendarOpen(true); }}><CalendarIcon /></button><button className="notes-directory-toggle" type="button" aria-label={mobileDirectoryOpen ? "关闭笔记目录" : undefined} aria-expanded={mobileDirectoryOpen} aria-controls="notes-mobile-timeline" onClick={() => setMobileDirectoryOpen((current) => !current)}>{mobileDirectoryOpen ? <CloseIcon /> : "选择笔记"}</button></div>
+            <div className="notes-sidebar-summary"><span>笔记目录</span><strong>{filteredNotes.length}</strong><button className="notes-calendar-button" type="button" aria-label="打开笔记日历" title="笔记日历" onClick={() => { setMobileDirectoryOpen(false); setCalendarOpen(true); }}><CalendarIcon /></button><button className={`notes-archive-button${showArchived ? " active" : ""}`} type="button" aria-label={showArchived ? "隐藏已归档笔记" : "显示已归档笔记"} title={showArchived ? "隐藏已归档笔记" : "显示已归档笔记"} aria-pressed={showArchived} onClick={() => setShowArchived((current) => !current)}><ArchiveIcon /></button><button className="notes-directory-toggle" type="button" aria-label={mobileDirectoryOpen ? "关闭笔记目录" : undefined} aria-expanded={mobileDirectoryOpen} aria-controls="notes-mobile-timeline" onClick={() => setMobileDirectoryOpen((current) => !current)}>{mobileDirectoryOpen ? <CloseIcon /> : "选择笔记"}</button></div>
             <div className="notes-timeline" id="notes-mobile-timeline">
               {pinnedNotes.length > 0 && (
                 <section className="notes-pinned-group" aria-label="置顶笔记">
@@ -670,6 +699,7 @@ export function InvestmentNotes() {
                     onEdit={startEdit}
                     onDelete={(item) => { setDeleteTarget(item); setError(null); }}
                     onTogglePin={togglePinned}
+                    onToggleArchive={toggleArchived}
                   />
                 ))}
               </div>
@@ -682,7 +712,7 @@ export function InvestmentNotes() {
 
       {calendarOpen && (
         <NoteCalendarDialog
-          notes={notes}
+          notes={visibleNotes}
           initialMonth={activeNote?.noteDate.slice(0, 7) ?? today().slice(0, 7)}
           onClose={() => setCalendarOpen(false)}
           onSelect={(note) => {

@@ -18,7 +18,7 @@ from app.database_models import (
     NavDaily,
     SalesLimitHistory,
 )
-from app.models import ContentOptionType, FundTagType, InvestmentNoteCreate, KnowledgeArticleCreate
+from app.models import ContentOptionType, FundTagType, InvestmentNoteCreate, InvestmentNoteUpdate, KnowledgeArticleCreate
 from app.repository import PostgresFundRepository
 
 
@@ -239,6 +239,15 @@ def test_postgres_repository_persists_tags_and_notes(repository) -> None:
         )
     )
     assert repository.list_notes(query="集成测试")[0].id == note.id
+    archived = repository.update_note(
+        note.id,
+        InvestmentNoteUpdate(
+            note_date=date(2026, 8, 31), title="PostgreSQL 集成测试",
+            category="实时", is_archived=True,
+        ),
+    )
+    assert archived is not None and archived.is_archived
+    assert repository.list_notes(query="集成测试")[0].is_archived
     assert repository.delete_note(note.id)
 
 

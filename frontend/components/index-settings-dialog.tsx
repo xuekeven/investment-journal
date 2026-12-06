@@ -5,7 +5,7 @@ import type { DragEvent } from "react";
 
 import { getIndexSettings, saveIndexSettings } from "@/lib/api";
 import type { IndexCollectionConfig, IndexCollectionItem } from "@/lib/types";
-import { ChevronDownIcon, CloseIcon } from "./icons";
+import { CloseIcon } from "./icons";
 
 type Props = {
   onClose: () => void;
@@ -14,7 +14,6 @@ type Props = {
 
 export function IndexSettingsDialog({ onClose, onSaved }: Props) {
   const [items, setItems] = useState<IndexCollectionItem[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -103,12 +102,12 @@ export function IndexSettingsDialog({ onClose, onSaved }: Props) {
           {loading ? <p className="index-settings-state">正在读取设置…</p> : error && items.length === 0 ? <p className="index-settings-state" role="alert">{error}</p> : (
             <div className="index-settings-list">
               {items.map((item, index) => (
-                <section key={item.id} className={`index-settings-row${draggedIndex === index ? " dragging" : ""}${dragOverIndex === index ? " drag-over" : ""}${selectedId === item.id ? " expanded" : ""}`} onDragOver={(event) => { if (editing) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDragOverIndex(index); } }} onDrop={(event) => dropAt(event, index)}>
+                <section key={item.id} className={`index-settings-row${draggedIndex === index ? " dragging" : ""}${dragOverIndex === index ? " drag-over" : ""}`} onDragOver={(event) => { if (editing) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDragOverIndex(index); } }} onDrop={(event) => dropAt(event, index)}>
                   <div className={`index-settings-row-head asset-option-row${editing ? " editing" : ""}`}>
                     {editing && <button type="button" className="drag-handle" draggable={!saving} disabled={saving} title="拖动调整顺序" onDragStart={(event) => { setDraggedIndex(index); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(index)); }} onDragEnd={() => { setDraggedIndex(null); setDragOverIndex(null); }} aria-label={`拖动调整${item.name}顺序`}><span aria-hidden="true">⠿</span></button>}
-                    <button type="button" className="index-settings-row-name" aria-expanded={selectedId === item.id} aria-controls={selectedId === item.id ? `index-settings-detail-${item.id}` : undefined} onClick={() => setSelectedId((current) => current === item.id ? null : item.id)}>{item.name}<ChevronDownIcon className="index-settings-chevron" /></button>
+                    <strong className="index-settings-row-name">{item.name}</strong>
                   </div>
-                  {selectedId === item.id && <div className="index-settings-detail" id={`index-settings-detail-${item.id}`}>
+                  <div className="index-settings-detail">
                     <div className="index-settings-field">
                       <span>采集范围</span>
                       <div className="index-settings-checks">
@@ -117,8 +116,8 @@ export function IndexSettingsDialog({ onClose, onSaved }: Props) {
                       </div>
                     </div>
                     <label className="index-settings-field"><span>关键词</span><input value={item.keywords} disabled={!editing || saving} maxLength={200} onChange={(event) => updateItem(item.id, { keywords: event.target.value })} placeholder="多个关键词用逗号分隔" /></label>
-                    <p className="index-settings-hint">多个关键词用逗号分隔，匹配其中任意一个。</p>
-                  </div>}
+                    <p className="index-settings-hint">关键词用逗号分隔，匹配任意一个。</p>
+                  </div>
                 </section>
               ))}
             </div>

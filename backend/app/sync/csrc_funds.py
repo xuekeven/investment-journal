@@ -4,7 +4,7 @@ import io
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -1134,7 +1134,7 @@ def parse_subscription_announcement(
         channel = "直销柜台"
     else:
         channel = "全部渠道"
-    return [
+    states = [
         SubscriptionState(
             code=code,
             status=status,
@@ -1146,6 +1146,21 @@ def parse_subscription_announcement(
         )
         for code in codes
     ]
+    if status == "suspended":
+        # Some holiday notices publish both the pause and the next day's
+        # restoration, and explicitly say there will be no separate notice.
+        resumed = re.search(
+            r"恢复申购起始日[：:]?(20\d{2})[年/-](\d{1,2})[月/-](\d{1,2})日?",
+            compact,
+        )
+        if resumed:
+            resume_date = date(*(int(part) for part in resumed.groups()))
+            if resume_date > effective_date:
+                states.extend(
+                    replace(state, status="open", effective_date=resume_date)
+                    for state in tuple(states)
+                )
+    return states
 
 
 def subscription_documents(detail_html: str) -> list[DisclosureDocument]:
@@ -1392,15 +1407,32 @@ def resolve_subscription_states(
 
     resolved: list[SubscriptionState] = []
     for code_states in states_by_code.values():
+        timeline = sorted(code_states.values(), key=lambda state: state.effective_date)
+        for index, state in enumerate(timeline):
+            if index == 0 or state.status != "open":
+                continue
+            previous = timeline[index - 1]
+            if previous.status != "suspended" or previous.source_url != state.source_url:
+                continue
+            # A temporary full pause does not cancel an earlier large-order
+            # limit. Restore that limit unless another notice already did.
+            prior_state = next(
+                (item for item in reversed(timeline[:index - 1]) if item.status != "suspended"),
+                None,
+            )
+            if prior_state is not None and prior_state.status == "limited":
+                timeline[index] = replace(
+                    state, status="limited", limit_amount=prior_state.limit_amount
+                )
         current_states = [
-            state for state in code_states.values()
+            state for state in timeline
             if state.effective_date <= snapshot_date
         ]
         if current_states:
             resolved.append(max(current_states, key=lambda state: state.effective_date))
         resolved.extend(sorted(
             (
-                state for state in code_states.values()
+                state for state in timeline
                 if state.effective_date > snapshot_date
             ),
             key=lambda state: state.effective_date,

@@ -13,6 +13,7 @@ import {
 } from "./fund-list.ts";
 import type { FundComparisonRow } from "./types.ts";
 import {
+  calculateHoldingAssetAndPrincipal,
   calculateHoldingProfitLoss,
   calculateHoldingProfitTotal,
   calculateHoldingReturnRate,
@@ -395,6 +396,18 @@ test("holding profit uses the venue's current price and needs complete data", ()
   assert.equal(calculateHoldingProfitLoss(fund({ holdingAmount: 1, holdingCost: null })), null);
   assert.equal(calculateHoldingReturnRate(fund({ holdingAmount: 1, holdingCost: 0 })), null);
   assert.equal(calculateHoldingReturnRate(fund({ holdingAmount: 0, holdingCost: 1 })), null);
+});
+
+test("holding asset and principal use shares, venue price, and cost independently", () => {
+  const exchangeFund = fund({ closePrice: 2, nav: 9, holdingAmount: 10, holdingCost: 1.5 });
+  assert.deepEqual(calculateHoldingAssetAndPrincipal(exchangeFund), { asset: 20, principal: 15 });
+  assert.deepEqual(calculateHoldingAssetAndPrincipal(exchangeFund, 4, 3), { asset: 8, principal: 12 });
+  assert.deepEqual(calculateHoldingAssetAndPrincipal(fund({ tradingVenue: "场外", nav: null, holdingAmount: 10, holdingCost: 1.5 })), {
+    asset: null, principal: 15,
+  });
+  assert.deepEqual(calculateHoldingAssetAndPrincipal(fund({ holdingAmount: null, holdingCost: 1.5 })), {
+    asset: null, principal: null,
+  });
 });
 
 test("holding total converts USD profit to CNY and excludes incomplete positions", () => {

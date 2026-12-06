@@ -1460,6 +1460,66 @@ def test_changxin_notice_reads_separate_rmb_and_usd_prose_limits() -> None:
     ]
 
 
+def test_changxin_one_day_pause_restores_previous_limits() -> None:
+    shares = {
+        share.code: share
+        for share in (
+            SummaryShare("519981", "长信标普100等权重指数人民币份额", None, "人民币", None),
+            SummaryShare("011706", "长信标普100等权重指数美元份额", None, "美元", None),
+        )
+    }
+    pause_url = "http://eid.csrc.gov.cn/fund/disclose/instance_show_pdf_id.do?instanceid=1623444"
+    announcements = [
+        (
+            DisclosureDocument("长信标普100等权重指数暂停申购、赎回、定期定额投资等业务的公告", pause_url),
+            "公告送出日期2026年11月24日暂停申购起始日2026年11月26日"
+            "恢复申购起始日2026年11月27日"
+            "下属分级基金的交易代码519981011706"
+            "该分级基金是否暂停/恢复申购是是"
+            "本基金自2026年11月27日起恢复申购，届时不再另行公告。",
+        ),
+        (
+            DisclosureDocument("长信标普100等权重指数暂停大额申购公告", "https://example.test/limit.pdf"),
+            "暂停大额申购起始日2026年10月28日"
+            "下属分级基金的交易代码519981011706"
+            "长信标普100等权重指数人民币份额的金额不超过人民币500元、"
+            "美元份额的金额不超过100美元。",
+        ),
+    ]
+
+    parsed = parse_subscription_announcement(
+        announcements[0][0].title, announcements[0][1], shares, pause_url
+    )
+    assert [(state.code, state.status, state.effective_date) for state in parsed] == [
+        ("519981", "suspended", date(2026, 11, 26)),
+        ("011706", "suspended", date(2026, 11, 26)),
+        ("519981", "open", date(2026, 11, 27)),
+        ("011706", "open", date(2026, 11, 27)),
+    ]
+
+    on_pause_day, warnings = resolve_subscription_states(
+        announcements, shares, date(2026, 11, 26), "https://example.test/detail"
+    )
+    assert warnings == []
+    assert [(state.code, state.status, state.limit_amount, state.effective_date)
+            for state in on_pause_day] == [
+        ("011706", "suspended", None, date(2026, 11, 26)),
+        ("519981", "suspended", None, date(2026, 11, 26)),
+        ("011706", "limited", Decimal("100"), date(2026, 11, 27)),
+        ("519981", "limited", Decimal("500"), date(2026, 11, 27)),
+    ]
+
+    after_recovery, warnings = resolve_subscription_states(
+        announcements, shares, date(2026, 11, 28), "https://example.test/detail"
+    )
+    assert warnings == []
+    assert [(state.code, state.status, state.limit_amount, state.effective_date)
+            for state in after_recovery] == [
+        ("011706", "limited", Decimal("100"), date(2026, 11, 27)),
+        ("519981", "limited", Decimal("500"), date(2026, 11, 27)),
+    ]
+
+
 def test_subscription_documents_include_amount_limit_titles() -> None:
     html = """
     <a href="instance_show_pdf_id.do?instanceid=1">申购、定投业务金额限制公告</a>

@@ -264,6 +264,7 @@ def test_investment_notes_round_trip() -> None:
     )
     assert created.status_code == 201
     assert created.json()["isPinned"] is False
+    assert created.json()["isArchived"] is False
     note_id = created.json()["id"]
 
     listed = client.get("/api/v1/notes", params={"q": "风控", "year": 2026})
@@ -275,12 +276,21 @@ def test_investment_notes_round_trip() -> None:
         "title": "标普500观察（已复盘）",
         "action": "减仓",
         "isPinned": True,
+        "isArchived": True,
     }
     updated = client.put(f"/api/v1/notes/{note_id}", json=updated_payload)
     assert updated.status_code == 200
     assert updated.json()["title"] == "标普500观察（已复盘）"
     assert updated.json()["action"] == "减仓"
     assert updated.json()["isPinned"] is True
+    assert updated.json()["isArchived"] is True
+    assert client.get("/api/v1/notes").json()[0]["isArchived"] is True
+
+    legacy_payload = {key: value for key, value in updated.json().items() if key != "isArchived"}
+    legacy_payload["title"] = "旧页面继续编辑"
+    legacy_update = client.put(f"/api/v1/notes/{note_id}", json=legacy_payload)
+    assert legacy_update.status_code == 200
+    assert legacy_update.json()["isArchived"] is True
 
     deleted = client.delete(f"/api/v1/notes/{note_id}")
     assert deleted.status_code == 200

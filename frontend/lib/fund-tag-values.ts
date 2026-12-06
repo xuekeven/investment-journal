@@ -8,6 +8,19 @@ export function holdingCurrentPrice(fund: FundComparisonRow): number | null {
   return fund.tradingVenue === "场内" ? fund.closePrice : fund.nav;
 }
 
+export function calculateHoldingAssetAndPrincipal(
+  fund: FundComparisonRow,
+  amount = fund.holdingAmount,
+  cost = fund.holdingCost,
+): { asset: number | null; principal: number | null } {
+  const price = holdingCurrentPrice(fund);
+  const validAmount = amount !== null && Number.isFinite(amount);
+  return {
+    asset: validAmount && price !== null && Number.isFinite(price) ? amount * price : null,
+    principal: validAmount && cost !== null && Number.isFinite(cost) ? amount * cost : null,
+  };
+}
+
 export function calculateHoldingProfitLoss(
   fund: FundComparisonRow,
   amount = fund.holdingAmount,

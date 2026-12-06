@@ -5,6 +5,7 @@ import { groupFundRowsByIndex } from "@/lib/fund-list";
 import { getFundDetailUrl } from "@/lib/fund-links";
 import { getUsdCnyRate } from "@/lib/api";
 import {
+  calculateHoldingAssetAndPrincipal,
   calculateHoldingProfitLoss,
   calculateHoldingProfitTotal,
   calculateHoldingReturnRate,
@@ -44,6 +45,11 @@ function SubscriptionLimit({ fund }: { fund: FundComparisonRow }) {
 
 const amountFormatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
 const profitFormatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+const positionFormatter = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function formatPositionValue(value: number | null, currency: string) {
+  return value === null ? "—" : `${currency === "美元" ? "$" : "¥"}${positionFormatter.format(value)}`;
+}
 
 function RecurringTotal({
   funds,
@@ -113,6 +119,9 @@ function TaggedFundCard({
   const amount = editing ? (amountDraft.trim() ? Number(amountDraft) : null) : fund.holdingAmount;
   const cost = editing ? (costDraft.trim() ? Number(costDraft) : null) : fund.holdingCost;
   const currentPrice = tag === "holding" ? holdingCurrentPrice(fund) : null;
+  const { asset, principal } = tag === "holding"
+    ? calculateHoldingAssetAndPrincipal(fund, amount, cost)
+    : { asset: null, principal: null };
   const profit = tag === "holding" ? calculateHoldingProfitLoss(fund, amount, cost) : null;
   const returnRate = tag === "holding" ? calculateHoldingReturnRate(fund, amount, cost) : null;
   const profitDirection = profit !== null && profit !== 0 ? profit : returnRate;
@@ -177,6 +186,13 @@ function TaggedFundCard({
                 ) : fund.holdingCost === null ? "—" : amountFormatter.format(fund.holdingCost)}
               </dd>
             </div>
+            <div className="tagged-fund-card-position">
+              <dt>资产/本金</dt>
+              <dd>
+                <span title="资产">{formatPositionValue(asset, fund.currency)}</span>
+                <span title="本金">{formatPositionValue(principal, fund.currency)}</span>
+              </dd>
+            </div>
             <div className={`tagged-fund-card-profit ${profitDirection === null ? "" : profitDirection > 0 ? "positive" : profitDirection < 0 ? "negative" : ""}`}>
               <dt>盈亏 / 收益率</dt>
               <dd>
@@ -226,16 +242,16 @@ export function TaggedFundsDialog({
 
   useEffect(() => {
     if (tag !== "holding" || !funds.some((fund) => fund.currency === "美元")) return;
-    const controller = new AbortController();
-    void getUsdCnyRate(controller.signal)
-      .then((rate) => setUsdCnyRate(rate))
+    let active = true;
+    void getUsdCnyRate()
+      .then((rate) => { if (active) setUsdCnyRate(rate); })
       .catch(() => {
-        if (!controller.signal.aborted) setUsdCnyRate(null);
+        if (active) setUsdCnyRate(null);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setRateLoading(false);
+        if (active) setRateLoading(false);
       });
-    return () => controller.abort();
+    return () => { active = false; };
   }, [tag, funds]);
 
   function beginEditing() {
@@ -433,11 +449,12 @@ export function TaggedFundsDialog({
                             <th className="tagged-currency-column">币种</th>
                             <th className="tagged-limit-column">申购</th>
                             {tag !== "favorite" ? (
-                              <th className="tagged-value-column">{meta.label}</th>
+                              <th className="tagged-value-column">{tag === "holding" ? "持有份额" : meta.label}</th>
                             ) : null}
                             {tag === "holding" ? (
                               <>
                                 <th className="tagged-cost-column">现价/成本</th>
+                                <th className="tagged-position-column">资产/本金</th>
                                 <th className="tagged-profit-column">盈亏/收益率</th>
                               </>
                             ) : null}
@@ -452,6 +469,9 @@ export function TaggedFundsDialog({
                             const draftCost = draftCosts[fund.code]?.trim();
                             const holdingAmount = editing ? (draftAmount ? Number(draftAmount) : null) : fund.holdingAmount;
                             const holdingCost = editing ? (draftCost ? Number(draftCost) : null) : fund.holdingCost;
+                            const { asset, principal } = tag === "holding"
+                              ? calculateHoldingAssetAndPrincipal(fund, holdingAmount, holdingCost)
+                              : { asset: null, principal: null };
                             const profit = tag === "holding" ? calculateHoldingProfitLoss(
                               fund, holdingAmount, holdingCost,
                             ) : null;
@@ -541,6 +561,14 @@ export function TaggedFundsDialog({
                                           {fund.holdingCost === null ? "—" : amountFormatter.format(fund.holdingCost)}
                                         </span>
                                       )}
+                                    </div>
+                                  </td>
+                                ) : null}
+                                {tag === "holding" ? (
+                                  <td className="tagged-position-cell">
+                                    <div className="tagged-position-values">
+                                      <span title="资产">{formatPositionValue(asset, fund.currency)}</span>
+                                      <span title="本金">{formatPositionValue(principal, fund.currency)}</span>
                                     </div>
                                   </td>
                                 ) : null}

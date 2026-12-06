@@ -156,8 +156,45 @@ export function getTaggedFunds(tag: FundTag, signal?: AbortSignal): Promise<Fund
   return getJson<FundComparisonRow[]>(`/tagged-funds/${tag}`, signal);
 }
 
-export function getUsdCnyRate(signal?: AbortSignal): Promise<UsdCnyRate> {
-  return getJson<UsdCnyRate>("/exchange-rates/usd-cny", signal);
+const USD_CNY_CACHE_KEY = "investment-journal-usd-cny-rate";
+const USD_CNY_CACHE_MS = 24 * 60 * 60 * 1000;
+type UsdCnyCacheEntry = { fetchedAt: number; value: UsdCnyRate };
+let cachedUsdCnyRate: UsdCnyCacheEntry | null = null;
+let pendingUsdCnyRate: Promise<UsdCnyRate> | null = null;
+
+function validUsdCnyCache(entry: unknown, now: number): entry is UsdCnyCacheEntry {
+  if (entry === null || typeof entry !== "object") return false;
+  const candidate = entry as Partial<UsdCnyCacheEntry>;
+  return typeof candidate.fetchedAt === "number" && Number.isFinite(candidate.fetchedAt)
+    && now >= candidate.fetchedAt && now - candidate.fetchedAt < USD_CNY_CACHE_MS
+    && typeof candidate.value?.rate === "number" && Number.isFinite(candidate.value.rate)
+    && candidate.value.rate > 0 && typeof candidate.value.rateDate === "string";
+}
+
+export function getUsdCnyRate(): Promise<UsdCnyRate> {
+  const now = Date.now();
+  if (validUsdCnyCache(cachedUsdCnyRate, now)) return Promise.resolve(cachedUsdCnyRate.value);
+  try {
+    const stored = window.localStorage.getItem(USD_CNY_CACHE_KEY);
+    if (stored) {
+      const entry = JSON.parse(stored) as unknown;
+      if (validUsdCnyCache(entry, now)) {
+        cachedUsdCnyRate = entry;
+        return Promise.resolve(entry.value);
+      }
+    }
+  } catch { /* Local storage may be unavailable; the in-memory cache still works. */ }
+
+  if (!pendingUsdCnyRate) {
+    pendingUsdCnyRate = getJson<UsdCnyRate>("/exchange-rates/usd-cny")
+      .then((value) => {
+        cachedUsdCnyRate = { fetchedAt: Date.now(), value };
+        try { window.localStorage.setItem(USD_CNY_CACHE_KEY, JSON.stringify(cachedUsdCnyRate)); } catch { /* Storage is optional. */ }
+        return value;
+      })
+      .finally(() => { pendingUsdCnyRate = null; });
+  }
+  return pendingUsdCnyRate;
 }
 
 export function getFundDeviationHistory(

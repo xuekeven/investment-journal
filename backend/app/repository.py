@@ -148,6 +148,13 @@ def _normalized_note_values(
     return values
 
 
+def _normalized_note_update_values(payload: InvestmentNoteUpdate) -> dict[str, Any]:
+    values = _normalized_note_values(payload)
+    if "is_archived" not in payload.model_fields_set:
+        values.pop("is_archived", None)
+    return values
+
+
 def _note_item(note: InvestmentNote) -> InvestmentNoteItem:
     return InvestmentNoteItem(
         id=note.id,
@@ -156,6 +163,7 @@ def _note_item(note: InvestmentNote) -> InvestmentNoteItem:
         category=note.category,
         action=note.action,
         is_pinned=note.is_pinned,
+        is_archived=note.is_archived,
         source_name=note.source_name,
         source_option_id=note.source_option_id,
         source_url=note.source_url,
@@ -635,7 +643,7 @@ class SampleFundRepository(FundRepository):
             updated = InvestmentNoteItem.model_validate(
                 {
                     **note.model_dump(),
-                    **_normalized_note_values(payload),
+                    **_normalized_note_update_values(payload),
                     "updated_at": datetime.now(UTC),
                 }
             )
@@ -1439,7 +1447,7 @@ class PostgresFundRepository(FundRepository):
             )
             if note is None:
                 return None
-            values = _normalized_note_values(payload)
+            values = _normalized_note_update_values(payload)
             source = _content_option(
                 session,
                 ContentOptionType.INVESTMENT_NOTE_SOURCE,

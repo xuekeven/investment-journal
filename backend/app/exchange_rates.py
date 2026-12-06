@@ -11,7 +11,7 @@ from app.models import UsdCnyRate
 
 # 中国人民银行授权中国外汇交易中心在中国货币网公布人民币汇率中间价。
 CFETS_DAILY_RATES_URL = "https://www.chinamoney.com.cn/r/cms/www/chinamoney/data/fx/ccpr.json"
-CACHE_DURATION = timedelta(hours=1)
+CACHE_DURATION = timedelta(days=1)
 MAX_RATE_AGE = timedelta(days=7)
 
 

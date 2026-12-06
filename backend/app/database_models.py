@@ -337,6 +337,9 @@ class InvestmentNote(Base, TimestampMixin):
     is_pinned: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     source_name: Mapped[str | None] = mapped_column(String(200))
     source_option_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("content_option.id", ondelete="RESTRICT")
