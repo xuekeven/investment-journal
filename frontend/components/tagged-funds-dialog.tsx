@@ -148,10 +148,10 @@ function TaggedFundCard({
         ) : <span className="tagged-fund-code">{fund.code}</span>}
         <span>{fund.tradingVenue}{fund.exchange ? ` · ${fund.exchange}` : ""}</span>
         <span>{fund.currency}</span>
+        <span className="tagged-fund-card-subscription"><SubscriptionLimit fund={fund} /></span>
       </div>
-      <dl className="tagged-fund-card-details">
-        <div><dt>申购</dt><dd><SubscriptionLimit fund={fund} /></dd></div>
-        {tag !== "favorite" ? (
+      {tag !== "favorite" ? (
+        <dl className="tagged-fund-card-details">
           <div>
             <dt>{tag === "holding" ? "持有份额" : meta.label}</dt>
             <dd>
@@ -170,39 +170,41 @@ function TaggedFundCard({
               )}
             </dd>
           </div>
-        ) : null}
-        {tag === "holding" ? (
-          <>
-            <div>
-              <dt>现价/成本</dt>
-              <dd className="tagged-fund-card-price-pair">
-                <span>{currentPrice === null ? "—" : amountFormatter.format(currentPrice)}</span>
-                <span aria-hidden="true">/</span>
-                {editing ? (
-                  <input type="number" min="0" step="any" inputMode="decimal"
-                    value={costDraft} disabled={saving}
-                    aria-label={`${fund.displayName}持有成本`}
-                    onChange={(event) => onCostChange(event.target.value)} />
-                ) : fund.holdingCost === null ? "—" : amountFormatter.format(fund.holdingCost)}
-              </dd>
-            </div>
-            <div className="tagged-fund-card-position">
-              <dt>资产/本金</dt>
-              <dd>
-                <span title="资产">{formatPositionValue(asset, fund.currency)}</span>
-                <span title="本金">{formatPositionValue(principal, fund.currency)}</span>
-              </dd>
-            </div>
-            <div className={`tagged-fund-card-profit ${profitDirection === null ? "" : profitDirection > 0 ? "positive" : profitDirection < 0 ? "negative" : ""}`}>
-              <dt>盈亏 / 收益率</dt>
-              <dd>
-                <strong>{profit === null ? "—" : `${fund.currency === "美元" ? "$" : "¥"}${profit > 0 ? "+" : profit < 0 ? "-" : ""}${profitFormatter.format(Math.abs(profit))}`}</strong>
-                <span>{returnRate === null ? "—" : `${returnRate > 0 ? "+" : ""}${returnRate.toFixed(2)}%`}</span>
-              </dd>
-            </div>
-          </>
-        ) : null}
-      </dl>
+          {tag === "holding" ? (
+            <>
+              <div>
+                <dt>现价/成本</dt>
+                <dd className="tagged-fund-card-price-pair tagged-fund-card-cost-pair">
+                  <span>{currentPrice === null ? "—" : amountFormatter.format(currentPrice)}</span>
+                  <span aria-hidden="true">/</span>
+                  {editing ? (
+                    <input type="number" min="0" step="any" inputMode="decimal"
+                      value={costDraft} disabled={saving}
+                      aria-label={`${fund.displayName}持有成本`}
+                      onChange={(event) => onCostChange(event.target.value)} />
+                  ) : fund.holdingCost === null ? "—" : amountFormatter.format(fund.holdingCost)}
+                </dd>
+              </div>
+              <div className="tagged-fund-card-position">
+                <dt>资产/本金</dt>
+                <dd className="tagged-fund-card-price-pair">
+                  <span title="资产">{formatPositionValue(asset, fund.currency)}</span>
+                  <span aria-hidden="true">/</span>
+                  <span title="本金">{formatPositionValue(principal, fund.currency)}</span>
+                </dd>
+              </div>
+              <div className={`tagged-fund-card-profit ${profitDirection === null ? "" : profitDirection > 0 ? "positive" : profitDirection < 0 ? "negative" : ""}`}>
+                <dt>盈亏 / 收益率</dt>
+                <dd className="tagged-fund-card-price-pair">
+                  <strong>{profit === null ? "—" : `${fund.currency === "美元" ? "$" : "¥"}${profit > 0 ? "+" : profit < 0 ? "-" : ""}${profitFormatter.format(Math.abs(profit))}`}</strong>
+                  <span aria-hidden="true">/</span>
+                  <span className="tagged-return-rate">{returnRate === null ? "—" : `${returnRate > 0 ? "+" : ""}${returnRate.toFixed(2)}%`}</span>
+                </dd>
+              </div>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
     </article>
   );
 }

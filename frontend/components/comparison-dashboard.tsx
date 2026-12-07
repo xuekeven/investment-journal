@@ -788,7 +788,7 @@ export function ComparisonDashboard() {
         <>
       <main id="top">
         <section className="workspace page-width" aria-labelledby="workspace-title">
-          <div className="workspace-head">
+          <header className="workspace-head">
             <div>
               <span className="section-kicker">选择基准</span>
               <h2 id="workspace-title">指数基金</h2>
@@ -835,7 +835,7 @@ export function ComparisonDashboard() {
                 <button className="icon-button index-settings-trigger" type="button" onClick={() => setIndexSettingsOpen(true)} aria-label="打开基金种类设置" title="基金种类设置"><SettingsIcon /></button>
               </div>
             </div>
-          </div>
+          </header>
 
           <div className="index-tabs" role="tablist" aria-label="指数">
             {indices.map((index) => (

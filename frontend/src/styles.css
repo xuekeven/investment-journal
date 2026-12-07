@@ -206,11 +206,11 @@ a { color: inherit; text-decoration: none; }
 .search-box input::placeholder { color: var(--theme-muted, #a1aaa5); }
 .search-box button { width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; cursor: pointer; }
 .search-box button svg { width: 15px; }
-.fund-result-summary { margin: -7px 2px 10px; scroll-margin-top: 90px; display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 14px; }
+.fund-result-summary { margin: -7px 2px 10px; scroll-margin-top: 90px; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
 .fund-result-count, .fund-last-synced, .fund-purchase-limit { margin: 0; }
 .fund-result-summary strong { color: var(--green-dark); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.fund-last-synced { display: flex; align-items: center; gap: 6px; }
-.fund-purchase-limit { display: flex; align-items: center; gap: 6px; }
+.fund-last-synced { display: flex; align-items: center; gap: 10px; }
+.fund-purchase-limit { display: flex; align-items: center; gap: 10px; }
 .fund-purchase-limit-copy { display: flex; align-items: center; gap: 2px; }
 .fund-result-summary .status-dot { width: 6px; height: 6px; box-shadow: 0 0 0 3px rgba(36,166,106,.1); }
 .context-help-button {
@@ -1157,8 +1157,9 @@ a { color: inherit; text-decoration: none; }
   .workspace-head { flex-direction: column; }
   .workspace-actions { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 10px; overflow: visible; }
   .workspace-actions .tag-shortcuts,
-  .workspace-info-actions { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 42px; gap: 8px; }
-  .workspace-actions .tag-shortcuts { overflow: visible; }
+  .workspace-info-actions { width: 100%; display: grid; gap: 8px; }
+  .workspace-actions .tag-shortcuts { grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
+  .workspace-info-actions { grid-template-columns: repeat(3, minmax(0, 1fr)) 42px; }
   .workspace-actions .tag-shortcut,
   .workspace-info-actions .topbar-info-button { width: 100%; min-width: 0; height: 42px; padding-inline: 4px; white-space: nowrap; font-size: 12px; }
   .workspace-info-actions .index-settings-trigger { width: 42px; height: 42px; }
@@ -2950,8 +2951,9 @@ a { color: inherit; text-decoration: none; }
     color: var(--muted); font-size: 12px;
   }
   .tagged-fund-card-meta .fund-code-link, .tagged-fund-card-meta .tagged-fund-code { font-size: 13px; }
+  .tagged-fund-card-meta .tagged-fund-card-subscription { display: inline-flex; align-items: center; }
   .tagged-fund-card-details {
-    margin: 13px 0 0; padding-top: 12px; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    margin: 13px 0 0; padding-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px; border-top: 1px solid var(--line);
   }
   .tagged-fund-card-details > div { min-width: 0; display: grid; align-content: start; gap: 4px; }
@@ -2964,11 +2966,13 @@ a { color: inherit; text-decoration: none; }
   }
   .tagged-fund-card-details .tagged-user-tag { margin: 0; }
   .tagged-fund-card-price-pair { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .tagged-fund-card-price-pair > span { white-space: nowrap; }
   .tagged-fund-card-price-pair input { width: min(100%, 74px); }
-  .tagged-fund-card-position dd { display: flex; flex-direction: column; gap: 4px; font-weight: 650; white-space: nowrap; }
-  .tagged-fund-card-profit dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
-  .tagged-fund-card-profit dd > strong { font-size: clamp(12px, 3.6vw, 15px); white-space: nowrap; }
-  .tagged-fund-card-profit dd span { font-size: clamp(10px, 3vw, 12px); white-space: nowrap; }
+  .tagged-fund-card-cost-pair { font-weight: 700; }
+  .tagged-fund-card-cost-pair input { font-weight: 400; }
+  .tagged-fund-card-position dd { font-weight: 650; }
+  .tagged-fund-card-profit dd > strong,
+  .tagged-fund-card-profit dd span { font-size: inherit; white-space: nowrap; }
   .tagged-fund-card-profit.positive dd { color: var(--red); }
   .tagged-fund-card-profit.negative dd { color: var(--theme-green, var(--green)); }
 }
@@ -3080,12 +3084,20 @@ a { color: inherit; text-decoration: none; }
 
 /* Keep the phone controls proportional to the fund cards below them. */
 @media (max-width: 720px) {
-  main#top .workspace-head { gap: 10px; padding-bottom: 12px; }
-  main#top .workspace-actions { gap: 6px; }
+  main#top .workspace { padding-top: 0; }
+  main#top .workspace-head {
+    flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 40px;
+    margin: 0 -14px; padding: 18px 16px;
+  }
+  main#top .workspace-head::after { right: 0; left: 0; }
+  main#top .workspace-head > div:first-child { flex: none; }
+  main#top .workspace-actions { width: auto; min-width: 220px; margin-left: auto; align-self: flex-end; flex: 1 1 auto; gap: 4px; }
   main#top .workspace-actions .tag-shortcuts,
   main#top .workspace-info-actions { gap: 6px; }
   main#top .workspace-actions .tag-shortcut,
-  main#top .workspace-info-actions .topbar-info-button { height: 34px; font-size: 12px; }
+  main#top .workspace-info-actions .topbar-info-button { height: 28px; font-size: 12px; }
+  main#top .workspace-info-actions { grid-template-columns: repeat(3, minmax(0, 1fr)) 32px; }
+  main#top .workspace-info-actions .index-settings-trigger { width: 32px; height: 28px; }
   main#top .toolbar { margin: 9px 0 8px; gap: 7px; }
   main#top .toolbar-filters { gap: 6px; }
   main#top .toolbar-filters .segment { padding: 3px; }
@@ -3097,13 +3109,18 @@ a { color: inherit; text-decoration: none; }
   main#top .toolbar-filters .multi-filter.open .multi-filter-trigger::after { top: 16px; }
   main#top .search-box { height: 36px; }
   main#top .fund-result-summary {
-    margin: 2px 2px 12px; flex-direction: row; align-items: center; flex-wrap: wrap;
-    gap: 5px 13px; font-size: 14px; line-height: 1.45;
+    margin: 2px 2px; flex-direction: row; align-items: center; flex-wrap: wrap;
+    gap: 5px 10px; font-size: 14px; line-height: 1.45;
   }
   main#top .fund-result-summary strong { font-size: 16px; }
   main#top .fund-result-summary .fund-last-synced,
-  main#top .fund-result-summary .fund-purchase-limit { gap: 4px; white-space: nowrap; }
+  main#top .fund-result-summary .fund-purchase-limit { gap: 10px; white-space: nowrap; }
   main#top .fund-result-summary .fund-purchase-limit-copy { gap: 2px; }
+}
+
+/* Narrow phones need a tighter title/actions gap so the two button rows keep their 28px height without text overflow. */
+@media (max-width: 380px) {
+  main#top .workspace-head { gap: 12px; }
 }
 
 /* Fund cards: clear title actions and a compact performance overview. */
@@ -3151,7 +3168,7 @@ a { color: inherit; text-decoration: none; }
 
 @media (max-width: 720px) {
   .notes-page, .knowledge-page { padding-top: 12px; }
-  .notes-heading, .knowledge-heading { padding: 18px 16px; align-items: center; flex-direction: row; gap: 10px; }
+  .notes-heading, .knowledge-heading { padding: 18px 16px; align-items: flex-end; flex-direction: row; gap: 10px; }
   .notes-heading h1, .knowledge-heading h1 { margin-top: 4px; font-size: 24px; }
   .notes-heading .section-kicker, .knowledge-heading .section-kicker { font-size: 10px; }
   .notes-heading-actions { width: auto; flex: none; }
@@ -3359,11 +3376,15 @@ a { color: inherit; text-decoration: none; }
   .knowledge-sidebar.open .knowledge-catalog section { margin-bottom: 10px; }
   .note-reader-list { padding-top: 0; }
   .note-reader { padding: 18px; }
-  .note-reader-head { position: relative; display: block; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+  .note-reader-head {
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start; gap: 4px 10px; padding-bottom: 13px; border-bottom: 1px solid var(--line);
+  }
+  .note-reader-head > div:not(.note-reader-actions) { min-width: 0; grid-column: 1; grid-row: 1; }
   .note-reader-head .note-meta-line { min-height: 32px; align-content: center; flex-wrap: wrap; gap: 5px; }
   .note-reader-head .note-meta-line > span:first-child { font-size: 12px; }
   .note-reader-head .note-title-row { margin-top: 9px; align-items: center; }
-  .note-reader-head .note-reader-actions { width: auto; position: static; justify-content: flex-end; margin-top: 10px; gap: 5px; }
+  .note-reader-head .note-reader-actions { width: auto; grid-column: 2; grid-row: 1; align-self: start; position: static; justify-content: flex-end; margin-top: 0; gap: 5px; }
   .note-reader-head .note-reader-actions button { width: auto; height: 32px; padding-inline: 10px; flex: none; font-size: 12px; }
   .note-reader .note-opinion-card, .note-reader .note-summary-card, .note-reader .note-body-card { margin-top: 16px; }
 }
