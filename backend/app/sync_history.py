@@ -19,7 +19,8 @@ SyncExecutionResult = Literal["succeeded", "failed", "stopped"]
 SyncCollectionScope = Literal["full", "nav_only"]
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_HISTORY_PATH = BACKEND_DIR / ".sync-history.json"
+CACHE_DIR = BACKEND_DIR / "cache"
+DEFAULT_HISTORY_PATH = CACHE_DIR / "sync-history.json"
 HISTORY_WINDOW_DAYS = 7
 _METHODS = {"scheduled", "dialog", "terminal"}
 _RESULTS = {"succeeded", "failed", "stopped"}

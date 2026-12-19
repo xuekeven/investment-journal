@@ -24,6 +24,7 @@ from app.sync.csrc_funds import (
     fetch_nav_records,
     fund_detail_url,
     is_exchange_traded_summary,
+    manager_company_identity,
     merge_summary_share,
     nav_query_data,
     parse_fund_detail,
@@ -41,6 +42,7 @@ from app.sync.csrc_funds import (
     snapshot_date_from_url,
     subscription_documents,
     subscription_as_of_date,
+    _is_subscription_limit_title,
     SubscriptionState,
     sync_subscription_state,
     sync_nav_records,
@@ -1758,3 +1760,440 @@ def test_parses_scale_when_next_heading_is_split_by_page_text() -> None:
         Decimal("1640123827.78"),
         Decimal("24300350.52"),
     ]
+
+
+def _morgan_sp500_shares() -> dict[str, SummaryShare]:
+    return {
+        share.code: share
+        for share in (
+            SummaryShare(
+                "017641", "摩根标普500指数(QDII)人民币A", "A", "人民币", None
+            ),
+            SummaryShare(
+                "017642", "摩根标普500指数(QDII)美钞", "A", "美元", "现钞"
+            ),
+            SummaryShare(
+                "017643", "摩根标普500指数(QDII)美汇", "A", "美元", "现汇"
+            ),
+            SummaryShare(
+                "019305", "摩根标普500指数(QDII)人民币C", "C", "人民币", None
+            ),
+        )
+    }
+
+
+def test_manager_rule_table_parses_per_share_statuses() -> None:
+    text = """摩根基金管理（中国）有限公司关于旗下部分基金调整申购、定期定额投资及
+转换转入业务限制规则的公告
+为保护基金份额持有人利益， 保障基金平稳运作， 摩根基金管理（中国）有
+限公司自 2026 年 12 月 18 日起， 调整旗下部分基金申购（含定期定额投资及转
+换转入，下同）业务规则。具体情况如下：
+一、适用基金及限制规则
+序号 份额代码 份额简称 限制规则
+1
+017641 摩根标普500 指数(QDII)人民币A
+代销机构：限额1 元
+直销机构：暂停申购
+019305 摩根标普500 指数(QDII)人民币C 暂停申购
+017642 摩根标普500 指数(QDII)美钞 暂停申购
+017643 摩根标普500 指数(QDII)美汇 暂停申购
+2
+019172 摩根纳斯达克 100 指数(QDII) 人民币 A
+代销机构：限额1 元
+直销机构：暂停申购
+二、特别提示
+1、上述各基金自 2026 年 12 月 18 日起，按照上表规则对申购、
+定期定额投资及转换转入业务进行限制。
+"""
+
+    states = parse_subscription_announcement(
+        "摩根基金管理（中国）有限公司关于旗下部分基金调整申购、"
+        "定期定额投资及转换转入业务限制规则的公告",
+        text,
+        _morgan_sp500_shares(),
+        "http://eid.csrc.gov.cn/fund/disclose/instance_show_pdf_id.do?instanceid=1648219",
+    )
+
+    assert [
+        (state.code, state.status, state.limit_amount, state.currency, state.effective_date)
+        for state in states
+    ] == [
+        ("017641", "suspended", None, "人民币", date(2026, 12, 18)),
+        ("019305", "suspended", None, "人民币", date(2026, 12, 18)),
+        ("017642", "suspended", None, "美元", date(2026, 12, 18)),
+        ("017643", "suspended", None, "美元", date(2026, 12, 18)),
+    ]
+
+
+def test_manager_rule_table_keeps_numeric_limit_when_only_distributor_limits() -> None:
+    shares = _morgan_sp500_shares()
+    text = """关于旗下部分基金调整申购业务限制规则的公告
+自 2026 年 12 月 18 日起，对旗下部分基金申购业务进行限制：
+一、适用基金及限制规则
+序号 份额代码 份额简称 限制规则
+1
+017641 摩根标普500 指数(QDII)人民币A
+代销机构：限额1 元
+019305 摩根标普500 指数(QDII)人民币C 暂停申购
+二、特别提示
+"""
+    states = parse_subscription_announcement(
+        "关于旗下部分基金调整申购业务限制规则的公告",
+        text,
+        shares,
+        "https://example.test/manager-notice.pdf",
+    )
+
+    assert [
+        (state.code, state.status, state.limit_amount) for state in states
+    ] == [
+        ("017641", "limited", Decimal("1")),
+        ("019305", "suspended", None),
+    ]
+
+
+def test_manager_announcement_requires_named_share_code() -> None:
+    shares = _morgan_sp500_shares()
+    text = """摩根基金管理（中国）有限公司
+关于旗下部分基金暂停申购、赎回、转换及定期定额投资业务的公告
+因香港恶劣天气原因， 香港证券及衍生产品市场2024年9月6日全日暂停交易。
+适用基金列表如下：
+序号 基金名称
+1 摩根香港精选港股通混合型证券投资基金
+2 摩根标普港股通低波红利指数型证券投资基金
+摩根基金管理（中国）有限公司 2024 年 9 月 6 日
+"""
+    states = parse_subscription_announcement(
+        "关于旗下部分基金暂停申购、赎回、转换及定期定额投资业务的公告",
+        text,
+        shares,
+        "http://eid.csrc.gov.cn/fund/disclose/instance_show_pdf_id.do?instanceid=1155843",
+        require_share_code=True,
+    )
+    assert states == []
+
+    document = DisclosureDocument(
+        "关于旗下部分基金暂停申购、赎回、转换及定期定额投资业务的公告",
+        "http://eid.csrc.gov.cn/fund/disclose/instance_show_pdf_id.do?instanceid=1155843",
+        manager_level=True,
+    )
+    resolved, warnings = resolve_subscription_states(
+        [(document, text)],
+        shares,
+        date(2026, 12, 18),
+        "http://eid.csrc.gov.cn/fund/disclose/fund_detail.do?fundId=12471",
+    )
+    assert resolved == []
+    assert warnings == []
+
+
+def test_resolve_scopes_manager_rule_table_to_listed_shares() -> None:
+    shares = _morgan_sp500_shares()
+    document = DisclosureDocument(
+        "摩根基金管理（中国）有限公司关于旗下部分基金调整申购、"
+        "定期定额投资及转换转入业务限制规则的公告",
+        "http://eid.csrc.gov.cn/fund/disclose/instance_show_pdf_id.do?instanceid=1648219",
+        manager_level=True,
+    )
+    text = """自 2026 年 12 月 18 日起调整申购业务规则。
+一、适用基金及限制规则
+序号 份额代码 份额简称 限制规则
+1
+017641 摩根标普500 指数(QDII)人民币A
+代销机构：限额1 元
+直销机构：暂停申购
+019305 摩根标普500 指数(QDII)人民币C 暂停申购
+017642 摩根标普500 指数(QDII)美钞 暂停申购
+017643 摩根标普500 指数(QDII)美汇 暂停申购
+二、特别提示
+"""
+    resolved, warnings = resolve_subscription_states(
+        [(document, text)],
+        shares,
+        date(2026, 12, 18),
+        "http://eid.csrc.gov.cn/fund/disclose/fund_detail.do?fundId=12471",
+    )
+
+    assert [
+        (state.code, state.status, state.effective_date)
+        for state in resolved
+    ] == [
+        ("017641", "suspended", date(2026, 12, 18)),
+        ("017642", "suspended", date(2026, 12, 18)),
+        ("017643", "suspended", date(2026, 12, 18)),
+        ("019305", "suspended", date(2026, 12, 18)),
+    ]
+    assert warnings == []
+
+
+def test_manager_announcement_title_filter_skips_non_trading_and_fee_discounts() -> None:
+    assert _is_subscription_limit_title(
+        "摩根基金管理（中国）有限公司关于旗下部分基金调整申购、"
+        "定期定额投资及转换转入业务限制规则的公告"
+    )
+    assert _is_subscription_limit_title("本基金暂停申购公告")
+    assert not _is_subscription_limit_title(
+        "关于旗下部分基金2026年非港股通交易日暂停申购、赎回等业务的公告"
+    )
+    assert not _is_subscription_limit_title(
+        "关于旗下部分基金暂停参加各代销机构申购费率优惠活动的公告"
+    )
+    assert not _is_subscription_limit_title(
+        "关于新增金融街证券股份有限公司为旗下交易型开放式指数基金"
+        "申购赎回代理券商的公告"
+    )
+
+
+class _FakeManagerAnnouncementStore:
+    def __init__(self) -> None:
+        self.companies: dict[str, dict] = {}
+
+    def load(self, company_code: str):
+        entry = self.companies.get(company_code)
+        if entry is None:
+            return None
+        return (
+            entry["name"],
+            entry["fetchedThrough"],
+            [dict(document) for document in entry["documents"]],
+        )
+
+    def save(
+        self,
+        company_code: str,
+        company_name: str,
+        fetched_through,
+        documents: list[dict],
+    ) -> None:
+        self.companies[company_code] = {
+            "name": company_name,
+            "fetchedThrough": fetched_through,
+            "documents": [dict(document) for document in documents],
+        }
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+
+    def raise_for_status(self) -> None:
+        pass
+
+    def json(self) -> dict:
+        return self.payload
+
+
+class _FakeClient:
+    def __init__(self, pages: list[dict]) -> None:
+        self.pages = list(pages)
+        self.calls: list[dict] = []
+
+    def get(self, url: str, params: dict) -> _FakeResponse:
+        self.calls.append({"url": url, "params": params})
+        return _FakeResponse(self.pages.pop(0))
+
+
+def _window_start(client: _FakeClient) -> str:
+    query = json.loads(client.calls[0]["params"]["aoData"])
+    return next(
+        item["value"] for item in query if item["name"] == "startUploadDate"
+    )
+
+
+def test_manager_company_identity_and_document_fetch_pagination(monkeypatch) -> None:
+    detail_html = (
+        '<a href="advanced_search_comp.html?queryType=1&code=50380000'
+        '&compShortName=%E6%91%A9%E6%A0%B9">更多</a>'
+    )
+    assert manager_company_identity(detail_html) == ("50380000", "摩根")
+
+    relevant_title = (
+        "摩根基金管理（中国）有限公司关于旗下部分基金调整申购、"
+        "定期定额投资及转换转入业务限制规则的公告"
+    )
+    other_relevant = "本基金暂停申购公告"
+    ignored = "关于旗下部分基金2026年非港股通交易日暂停申购、赎回等业务的公告"
+    page_one = {
+        "iTotalRecords": 21,
+        "aaData": [
+            {"reportName": relevant_title, "uploadInfoId": 1648219},
+            *[
+                {"reportName": ignored, "uploadInfoId": 1000 + index}
+                for index in range(19)
+            ],
+        ],
+    }
+    page_two = {
+        "iTotalRecords": 21,
+        "aaData": [{"reportName": other_relevant, "uploadInfoId": 1155843}],
+    }
+
+    monkeypatch.setattr(
+        csrc_funds,
+        "fetch_disclosure_text",
+        lambda client, document: f"text:{document.title}",
+    )
+    store = _FakeManagerAnnouncementStore()
+    cache: dict = {}
+    client = _FakeClient([page_one, page_two])
+    documents, warnings = csrc_funds._manager_subscription_documents(
+        client,
+        detail_html,
+        date(2026, 12, 18),
+        store=store,
+        cache=cache,
+    )
+    assert _window_start(client) == "2025-12-18"
+
+    assert warnings == []
+    assert [document.title for document, _ in documents] == [
+        relevant_title,
+        other_relevant,
+    ]
+    assert all(document.manager_level for document, _ in documents)
+    assert [text for _, text in documents] == [
+        f"text:{relevant_title}",
+        f"text:{other_relevant}",
+    ]
+    assert "50380000:摩根" in cache
+    assert store.companies["50380000"]["fetchedThrough"] == date(2026, 12, 18)
+
+    cached, cached_warnings = csrc_funds._manager_subscription_documents(
+        _FakeClient([]),
+        detail_html,
+        date(2026, 12, 18),
+        store=store,
+        cache=cache,
+    )
+    assert cached == documents
+    assert cached_warnings == warnings
+
+
+def test_manager_announcement_cache_is_incremental_and_backfills(
+    monkeypatch,
+) -> None:
+    detail_html = (
+        '<a href="advanced_search_comp.html?queryType=1&code=50380000'
+        '&compShortName=%E6%91%A9%E6%A0%B9">更多</a>'
+    )
+    old_title = "本基金暂停申购公告"
+    new_title = "本基金恢复申购公告"
+    fetched_titles: list[str] = []
+
+    def fake_fetch(client, document):
+        fetched_titles.append(document.title)
+        return f"text:{document.title}"
+
+    monkeypatch.setattr(csrc_funds, "fetch_disclosure_text", fake_fetch)
+
+    def page(rows: list[dict]) -> _FakeClient:
+        return _FakeClient([{"iTotalRecords": len(rows), "aaData": rows}])
+
+    store = _FakeManagerAnnouncementStore()
+    first = page([
+        {
+            "reportName": old_title,
+            "uploadInfoId": 1,
+            "reportSendDate": "2026-12-18",
+        }
+    ])
+    documents, warnings = csrc_funds._manager_subscription_documents(
+        first, detail_html, date(2026, 12, 18), store=store, cache={}
+    )
+    assert warnings == []
+    assert _window_start(first) == "2025-12-18"
+    assert [document.title for document, _ in documents] == [old_title]
+    assert fetched_titles == [old_title]
+
+    second = page([
+        {
+            "reportName": new_title,
+            "uploadInfoId": 2,
+            "reportSendDate": "2026-12-19",
+        },
+        {
+            "reportName": old_title,
+            "uploadInfoId": 1,
+            "reportSendDate": "2026-12-18",
+        },
+    ])
+    documents, warnings = csrc_funds._manager_subscription_documents(
+        second, detail_html, date(2026, 12, 19), store=store, cache={}
+    )
+    assert warnings == []
+    assert _window_start(second) == "2026-12-13"
+    # The cached PDF is not downloaded again; only the new one is fetched.
+    assert fetched_titles == [old_title, new_title]
+    assert [document.title for document, _ in documents] == [
+        new_title,
+        old_title,
+    ]
+    assert store.companies["50380000"]["fetchedThrough"] == date(2026, 12, 19)
+
+    # After a long gap the incremental window starts at the cached
+    # watermark so no announcement is skipped.
+    third = page([])
+    documents, warnings = csrc_funds._manager_subscription_documents(
+        third, detail_html, date(2026, 12, 30), store=store, cache={}
+    )
+    assert warnings == []
+    assert _window_start(third) == "2026-12-19"
+    assert fetched_titles == [old_title, new_title]
+    assert [document.title for document, _ in documents] == [
+        new_title,
+        old_title,
+    ]
+    assert store.companies["50380000"]["fetchedThrough"] == date(2026, 12, 30)
+
+
+def test_manager_announcement_cache_does_not_advance_on_pdf_failure(
+    monkeypatch,
+) -> None:
+    detail_html = (
+        '<a href="advanced_search_comp.html?queryType=1&code=50380000'
+        '&compShortName=%E6%91%A9%E6%A0%B9">更多</a>'
+    )
+    title = "本基金暂停申购公告"
+    payload = {
+        "iTotalRecords": 1,
+        "aaData": [
+            {
+                "reportName": title,
+                "uploadInfoId": 1,
+                "reportSendDate": "2026-12-18",
+            }
+        ],
+    }
+    attempts = 0
+
+    def failing_fetch(client, document):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("PDF download failed")
+        return "text:ok"
+
+    monkeypatch.setattr(csrc_funds, "fetch_disclosure_text", failing_fetch)
+
+    store = _FakeManagerAnnouncementStore()
+    documents, warnings = csrc_funds._manager_subscription_documents(
+        _FakeClient([payload]),
+        detail_html,
+        date(2026, 12, 18),
+        store=store,
+        cache={},
+    )
+    assert documents == []
+    assert warnings and "PDF download failed" in warnings[0]
+    assert store.companies["50380000"]["fetchedThrough"] is None
+
+    documents, warnings = csrc_funds._manager_subscription_documents(
+        _FakeClient([payload]),
+        detail_html,
+        date(2026, 12, 19),
+        store=store,
+        cache={},
+    )
+    assert warnings == []
+    assert [document.title for document, _ in documents] == [title]
+    assert store.companies["50380000"]["fetchedThrough"] == date(2026, 12, 19)

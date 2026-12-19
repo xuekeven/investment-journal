@@ -780,7 +780,7 @@ a { color: inherit; text-decoration: none; }
 .sync-history-state { min-height: 150px; margin: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 .sync-history-state.error { color: var(--red); }
 .sync-run-error { margin: 0 0 14px; padding: 8px 10px; border-radius: 8px; color: var(--red); background: var(--theme-red-soft, #fdf0ee); font-size: 12px; }
-.sync-info-note { margin-top: 20px; padding: 14px 16px; border-radius: 12px; color: var(--theme-muted, #426050); background: var(--green-soft); }
+.sync-info-note { margin-top: 0px; padding: 14px 16px; border-radius: 12px; color: var(--theme-muted, #426050); background: var(--green-soft); }
 .sync-info-note strong { color: var(--green-dark); font-size: 14px; }
 .sync-info-note p { margin: 7px 0 0; font-size: 12px; line-height: 1.75; }
 .share-class-help-sheet { width: min(860px, 100%); }

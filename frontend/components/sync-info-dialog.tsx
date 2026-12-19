@@ -195,7 +195,7 @@ const SYNC_ROWS: Array<{
     tasks: [
       {
         key: "A",
-        schedule: "每周一 09:00",
+        schedule: "周首交易日 09:00",
         sources: [
           {
             label: "上交所",
@@ -211,7 +211,7 @@ const SYNC_ROWS: Array<{
       },
       {
         key: "B",
-        schedule: "周一至周五 22:05",
+        schedule: "交易日 22:05",
         sources: [
           {
             label: "上交所",
@@ -224,7 +224,7 @@ const SYNC_ROWS: Array<{
             description: "获取正式单位净值、净值日期及历史净值",
           },
         ],
-        ending: "；根据正式净值计算区间收益率。",
+        ending: "；根据正式净值计算区间收益率，计算收盘价相对正式净值的逐日场内偏离率（QDII 使用收盘日前 7 天内正式净值，超过 7 天不计算）。",
       },
     ],
   },
@@ -233,7 +233,7 @@ const SYNC_ROWS: Array<{
     tasks: [
       {
         key: "C",
-        schedule: "每周一 09:00",
+        schedule: "周首交易日 09:00",
         sources: [
           {
             label: "深交所",
@@ -249,7 +249,7 @@ const SYNC_ROWS: Array<{
       },
       {
         key: "D",
-        schedule: "周一至周五 22:00",
+        schedule: "交易日 22:00",
         sources: [
           {
             label: "深交所",
@@ -262,7 +262,7 @@ const SYNC_ROWS: Array<{
             description: "获取正式单位净值、净值日期及历史净值",
           },
         ],
-        ending: "；根据基金份额规模和正式单位净值估算基金金额规模，并计算区间收益率。",
+        ending: "；根据基金份额规模和正式单位净值估算基金的金额规模，计算区间收益率，计算收盘价相对正式净值的逐日场内偏离率（QDII 使用收盘日前 7 天内正式净值，超过 7 天不计算）。",
       },
     ],
   },
@@ -271,7 +271,7 @@ const SYNC_ROWS: Array<{
     tasks: [
       {
         key: "E",
-        schedule: "每月 1 日 09:00",
+        schedule: "月首交易日 09:00",
         sources: [
           {
             label: "中国证监会",
@@ -281,17 +281,17 @@ const SYNC_ROWS: Array<{
           {
             label: "证监会基金电子披露网站",
             url: "http://eid.csrc.gov.cn/fund",
-            description: "核验基金全称、管理人和合同生效日期；从产品资料概要识别同一基金下不同类别、币种的份额及其代码，并更新费率；从最新季度报告按基金份额更新基金金额",
+            description: "核验基金全称、管理人和合同生效日期；从产品资料概要识别同一基金下不同类别、币种的份额及其代码，更新业绩比较基准及管理费率、托管费率、销售服务费率和运作综合费率；从最新季度报告按基金份额更新基金规模",
           },
         ],
       },
       {
         key: "F",
-        schedule: "周一至周五 09:00\n周一至周五 22:10",
+        schedule: "交易日 09:00\n交易日 22:10",
         sources: [{
           label: "证监会基金电子披露网站",
           url: "http://eid.csrc.gov.cn/fund",
-          description: "09:00 获取各基金份额的正式净值及历史净值，解析基金公告获取其状态与限额；22:10 仅获取正式净值及历史净值",
+          description: "09:00 获取各基金份额的正式净值及历史净值，补充发现新份额，解析基金公告获取其状态与限额；22:10 仅获取正式净值及历史净值",
         }],
         ending: "；两时段均按规则从基金公司官网补充缺失美元净值，并根据正式净值计算区间收益率。",
       },
@@ -503,7 +503,12 @@ export function SyncInfoDialog({
               </div>
             </section>
           ))}
-
+          <div className="sync-info-note">
+            <strong>基金管理人公告说明</strong>
+            <p>
+              {"基金管理人公告与基金自身公告一起用于解析申购状态与限额。场外基金首次同步读取基金管理人近 1 年公告，之后每次只读取最近 7 天；如遇停机，会从上次成功读取日期起自动补查，避免漏掉公告。仅下载标题命中的公告正文，缓存于 PostgreSQL，同一基金公司的多只基金共用缓存，已缓存公告不会重复下载。"}
+            </p>
+          </div>
         </div>
       </div>
       {historyTask && (

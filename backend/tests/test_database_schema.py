@@ -29,6 +29,9 @@ CORE_TABLES = {
     "asset_snapshot_item",
     "asset_snapshot_target",
     "asset_allocation_target",
+    "manager_announcement_company",
+    "manager_announcement_document",
+    "trading_calendar_month",
 }
 
 

@@ -38,9 +38,10 @@ printf -v quoted_backend '%q' "${backend_directory}"
 printf -v quoted_python '%q' "${python_binary}"
 printf -v quoted_env '%q' "$(command -v env)"
 printf -v quoted_log '%q' "${sync_log}"
-printf -v quoted_sync_lock '%q' "${backend_directory}/.sync.lock"
+printf -v quoted_sync_lock '%q' "${backend_directory}/cache/sync.lock"
 
 scheduled_python="${quoted_env} IFC_SYNC_METHOD=scheduled ${quoted_python}"
+guard_python="${quoted_python} -m app.sync.trading_day"
 sse_funds_runner="${scheduled_python}"
 sse_details_runner="${scheduled_python}"
 szse_funds_runner="${scheduled_python}"
@@ -94,20 +95,20 @@ fi
   printf '%s\n' "${managed_block_start}"
   printf '%s\n' "SHELL=/bin/bash"
   printf '%s\n' "CRON_TZ=Asia/Shanghai"
-  printf '%s cd %s && %s -m app.sync.sse_funds >> %s 2>&1\n' \
-    "${SSE_FUNDS_SCHEDULE}" "${quoted_backend}" "${sse_funds_runner}" "${quoted_log}"
-  printf '%s cd %s && %s -m app.sync.sse_details >> %s 2>&1\n' \
-    "${SSE_DETAILS_SCHEDULE}" "${quoted_backend}" "${sse_details_runner}" "${quoted_log}"
-  printf '%s cd %s && %s -m app.sync.szse_funds >> %s 2>&1\n' \
-    "${SZSE_FUNDS_SCHEDULE}" "${quoted_backend}" "${szse_funds_runner}" "${quoted_log}"
-  printf '%s cd %s && %s -m app.sync.szse_details >> %s 2>&1\n' \
-    "${SZSE_DETAILS_SCHEDULE}" "${quoted_backend}" "${szse_details_runner}" "${quoted_log}"
-  printf '%s cd %s && %s -m app.sync.csrc_funds >> %s 2>&1\n' \
-    "${CSRC_FUNDS_SCHEDULE}" "${quoted_backend}" "${csrc_funds_runner}" "${quoted_log}"
-  printf '%s cd %s && %s -m app.sync.csrc_details >> %s 2>&1\n' \
-    "${CSRC_DETAILS_SCHEDULE}" "${quoted_backend}" "${csrc_details_runner}" "${quoted_log}"
-  printf '%s cd %s && %s -m app.sync.csrc_details --nav-only >> %s 2>&1\n' \
-    "${CSRC_DETAILS_EVENING_SCHEDULE}" "${quoted_backend}" "${csrc_details_runner}" "${quoted_log}"
+  printf '%s cd %s && if %s --rule week-first; then %s -m app.sync.sse_funds; fi >> %s 2>&1\n' \
+    "${SSE_FUNDS_SCHEDULE}" "${quoted_backend}" "${guard_python}" "${sse_funds_runner}" "${quoted_log}"
+  printf '%s cd %s && if %s --rule daily; then %s -m app.sync.sse_details; fi >> %s 2>&1\n' \
+    "${SSE_DETAILS_SCHEDULE}" "${quoted_backend}" "${guard_python}" "${sse_details_runner}" "${quoted_log}"
+  printf '%s cd %s && if %s --rule week-first; then %s -m app.sync.szse_funds; fi >> %s 2>&1\n' \
+    "${SZSE_FUNDS_SCHEDULE}" "${quoted_backend}" "${guard_python}" "${szse_funds_runner}" "${quoted_log}"
+  printf '%s cd %s && if %s --rule daily; then %s -m app.sync.szse_details; fi >> %s 2>&1\n' \
+    "${SZSE_DETAILS_SCHEDULE}" "${quoted_backend}" "${guard_python}" "${szse_details_runner}" "${quoted_log}"
+  printf '%s cd %s && if %s --rule month-first; then %s -m app.sync.csrc_funds; fi >> %s 2>&1\n' \
+    "${CSRC_FUNDS_SCHEDULE}" "${quoted_backend}" "${guard_python}" "${csrc_funds_runner}" "${quoted_log}"
+  printf '%s cd %s && if %s --rule daily; then %s -m app.sync.csrc_details; fi >> %s 2>&1\n' \
+    "${CSRC_DETAILS_SCHEDULE}" "${quoted_backend}" "${guard_python}" "${csrc_details_runner}" "${quoted_log}"
+  printf '%s cd %s && if %s --rule daily; then %s -m app.sync.csrc_details --nav-only; fi >> %s 2>&1\n' \
+    "${CSRC_DETAILS_EVENING_SCHEDULE}" "${quoted_backend}" "${guard_python}" "${csrc_details_runner}" "${quoted_log}"
   printf '%s\n' "${managed_block_end}"
 } >> "${generated_crontab}"
 
@@ -119,6 +120,7 @@ case "${action}" in
       exit 1
     fi
     mkdir -p "${log_directory}"
+    mkdir -p "${backend_directory}/cache"
     "${crontab_binary}" "${generated_crontab}"
     echo "Installed investment-journal cron jobs from ${schedule_file}"
     ;;

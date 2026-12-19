@@ -160,7 +160,7 @@ def test_marks_incomplete_persisted_job_as_failed(tmp_path) -> None:
 
 def test_restore_does_not_duplicate_script_history(tmp_path) -> None:
     state_path = tmp_path / "sync-state.json"
-    history = SyncHistoryStore(tmp_path / ".sync-history.json")
+    history = SyncHistoryStore(tmp_path / "sync-history.json")
     started_at = datetime.now(UTC).isoformat()
     history.add_completed(
         record_id="script-f-run",

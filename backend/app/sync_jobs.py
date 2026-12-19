@@ -30,8 +30,9 @@ SCRIPT_MODULES = {
     "F": "app.sync.csrc_details",
 }
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_LOCK_PATH = BACKEND_DIR / ".sync.lock"
-DEFAULT_STATE_PATH = BACKEND_DIR / ".sync-state.json"
+CACHE_DIR = BACKEND_DIR / "cache"
+DEFAULT_LOCK_PATH = CACHE_DIR / "sync.lock"
+DEFAULT_STATE_PATH = CACHE_DIR / "sync-state.json"
 
 
 class SyncJobBusyError(RuntimeError):
@@ -63,7 +64,7 @@ class SyncJobRunner:
         self._lock_path = lock_path
         self._state_path = state_path
         self._history = SyncHistoryStore(
-            history_path or state_path.with_name(".sync-history.json")
+            history_path or state_path.with_name("sync-history.json")
         )
         self._active_job: SyncTaskKey | None = None
         self._current_script: str | None = None

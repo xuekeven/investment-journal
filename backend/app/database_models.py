@@ -796,3 +796,43 @@ class CalculatedMetric(Base, ProvenanceMixin):
         ),
         Index("ix_calculated_metric_share_code_end", "fund_share_class_id", "metric_code", "period_end"),
     )
+
+
+class ManagerAnnouncementCompany(Base, TimestampMixin):
+    __tablename__ = "manager_announcement_company"
+
+    company_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    company_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    fetched_through: Mapped[date | None] = mapped_column(Date)
+
+
+class ManagerAnnouncementDocument(Base, TimestampMixin):
+    __tablename__ = "manager_announcement_document"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    company_code: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("manager_announcement_company.company_code", ondelete="CASCADE"),
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    report_date: Mapped[date | None] = mapped_column(Date)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "company_code", "url", name="uq_manager_announcement_document_url"
+        ),
+        Index("ix_manager_announcement_document_company", "company_code"),
+    )
+
+
+class TradingCalendarMonth(Base):
+    __tablename__ = "trading_calendar_month"
+
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    days: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)

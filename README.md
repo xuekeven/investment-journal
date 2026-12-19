@@ -137,7 +137,7 @@ uv run alembic revision --autogenerate -m "describe schema change"
 
 正式同步任务只在 Home Server 执行。本地环境直接读取同步后的共享数据，不再运行第二套定时任务。需要开发或排查采集器时，先使用 `--dry-run`；只有确认不会影响共享数据后，才执行正式同步。
 
-Home Server 的同步时间由 `deploy/schedules.conf` 管理，并通过 `deploy/manage-crontab.sh` 幂等安装到部署用户的 crontab。安装脚本只替换带项目标记的任务以及旧版同名同步命令，不会覆盖该用户的其他定时任务。cron 与 Web 手动同步共用 `backend/.sync.lock` 全局锁，重叠任务会串行执行；Web 端任务状态保存在 `backend/.sync-state.json`，服务重启后会标记未完成任务为中断。
+Home Server 的同步时间由 `deploy/schedules.conf` 管理，并通过 `deploy/manage-crontab.sh` 幂等安装到部署用户的 crontab。安装脚本只替换带项目标记的任务以及旧版同名同步命令，不会覆盖该用户的其他定时任务。cron 与 Web 手动同步共用 `backend/cache/sync.lock` 全局锁，重叠任务会串行执行；Web 端任务状态保存在 `backend/cache/sync-state.json`，服务重启后会标记未完成任务为中断；执行历史保存在 `backend/cache/sync-history.json`。基金管理人公告缓存和交易日历缓存保存在 PostgreSQL（`manager_announcement_company`、`manager_announcement_document`、`trading_calendar_month`）。
 
 各官方数据源、同步脚本、字段转换、配置读取和筛选规则见[基金数据来源](./docs/数据来源.md)。
 
@@ -159,7 +159,7 @@ uv run python -m app.sync.csrc_details --dry-run
 uv run python -m app.sync.csrc_details
 ```
 
-同步命令可重复执行，但仍应避免本地和服务器同时运行。上交所脚本 A 与深交所脚本 C 每周更新基金列表、目标基金主数据和产品资料概要费率；上交所脚本 B 和深交所脚本 D 在工作日更新行情、净值、规模及收益率，并将可计算的逐日场内偏离率写入 `calculated_metric`；脚本 B 从证监会 EID 获取正式净值及其真实日期，不再采集上交所 IOPV。场外脚本 E 每月 1 日从证监会公募基金目录筛选目标，并从产品资料概要和季度报告更新份额、费率及规模；脚本 F 在周一至周五 09:00 更新正式净值、申购状态及五个区间收益率，22:10 只更新净值及区间收益率，不读取申购公告或限额。场外基金没有交易所交易价，不写入或计算偏离。上交所费率不再以上交所详情页为准；脚本 A/C/E 共用 `backend/app/sync/eid_disclosures.py` 的证监会披露 PDF 解析和费率入库逻辑。
+同步命令可重复执行，但仍应避免本地和服务器同时运行。上交所脚本 A 与深交所脚本 C 在每周第一个交易日更新基金列表、目标基金主数据和产品资料概要费率；上交所脚本 B 和深交所脚本 D 在每个交易日更新行情、净值、规模及收益率，并将可计算的逐日场内偏离率写入 `calculated_metric`；脚本 B 从证监会 EID 获取正式净值及其真实日期，不再采集上交所 IOPV。场外脚本 E 在每月第一个交易日从证监会公募基金目录筛选目标，并从产品资料概要和季度报告更新份额、费率及规模；脚本 F 在每个交易日 09:00 更新正式净值、申购状态及五个区间收益率，22:10 只更新净值及区间收益率，不读取申购公告或限额。场外基金没有交易所交易价，不写入或计算偏离。上交所费率不再以上交所详情页为准；脚本 A/C/E 共用 `backend/app/sync/eid_disclosures.py` 的证监会披露 PDF 解析和费率入库逻辑。
 
 ## 验证
 
@@ -202,7 +202,7 @@ IFC_DATA_MODE=database
 IFC_CORS_ORIGINS=https://homeserver.tailed5977.ts.net
 ```
 
-安装数据同步定时任务。当前配置为脚本 A/C 每周一 `09:00`、脚本 E 每月 1 日 `09:00`、脚本 D 周一至周五 `22:00`、脚本 B 周一至周五 `22:05`、脚本 F 周一至周五 `09:00` 和 `22:10`（晚间使用 `--nav-only`），时区为 `Asia/Shanghai`。晚间任务错峰启动并共用同步锁，避免耗时较长的脚本 F 抢先执行而推迟 D：
+安装数据同步定时任务。crontab 只在周一至周五触发，实际执行前由 `app.sync.trading_day` 按深交所交易日历判断：脚本 A/C 在每周第一个交易日 `09:00`、脚本 E 在每月第一个交易日 `09:00`、脚本 B/D/F 在每个交易日 `22:05`/`22:00`/`09:00` 和 `22:10` 执行（脚本 F 晚间使用 `--nav-only`），时区为 `Asia/Shanghai`。晚间任务错峰启动并共用同步锁，避免耗时较长的脚本 F 抢先执行而推迟 D：
 
 ```bash
 ./deploy/manage-crontab.sh print

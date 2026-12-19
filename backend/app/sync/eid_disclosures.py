@@ -34,6 +34,7 @@ FEE_SECTION_LABELS = (
 class DisclosureDocument:
     title: str
     url: str
+    manager_level: bool = False
 
 
 def clean_html_text(value: str) -> str:

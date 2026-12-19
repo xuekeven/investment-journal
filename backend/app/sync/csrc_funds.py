@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import quote, unquote, urljoin
 from zoneinfo import ZoneInfo
 
@@ -24,6 +24,8 @@ from app.models import IndexCollectionConfig
 from app.database_models import (
     FundProduct,
     FundScale,
+    ManagerAnnouncementCompany,
+    ManagerAnnouncementDocument,
     FundShareClass,
     IndexDefinition,
     NavDaily,
@@ -55,10 +57,13 @@ EID_BASE_URL = "http://eid.csrc.gov.cn/fund"
 EID_VALIDATE_URL = f"{EID_BASE_URL}/disclose/validate_fund.do"
 EID_DETAIL_URL = f"{EID_BASE_URL}/disclose/fund_detail.do"
 EID_ADVANCED_SEARCH_URL = f"{EID_BASE_URL}/disclose/advanced_search_report.do"
+EID_COMPANY_ANNOUNCEMENT_URL = f"{EID_BASE_URL}/disclose/advanced_search_comp_report.do"
 EID_SEARCH_META_URL = f"{EID_BASE_URL}/disclose/publicDailyReportSearchData.json"
 EID_NAV_URL = f"{EID_BASE_URL}/disclose/getPublicFundJZInfoMore.do"
 ASIA_SHANGHAI = ZoneInfo("Asia/Shanghai")
 NAV_LOOKBACK_DAYS = 15
+MANAGER_ANNOUNCEMENT_LOOKBACK_DAYS = 365
+MANAGER_ANNOUNCEMENT_INCREMENTAL_DAYS = 7
 PRODUCT_SUMMARY_LABEL = "基金产品资料概要"
 QUARTERLY_REPORT_LABEL = "季度报告"
 logger = logging.getLogger(__name__)
@@ -1057,16 +1062,185 @@ def _announcement_limits(
     return limits
 
 
+_NON_TRADING_TITLE_TOKENS = ("节假日", "非交易日", "非港股通", "费率优惠")
+_SUBSCRIPTION_TITLE_KEYWORDS = (
+    "金额",
+    "限制",
+    "上限",
+    "限额",
+    "暂停",
+    "恢复",
+    "大额",
+)
+
+
+def _is_subscription_limit_title(title: str) -> bool:
+    normalized = re.sub(r"\s+", "", title)
+    if any(token in normalized for token in _NON_TRADING_TITLE_TOKENS):
+        return False
+    return (
+        ("申购" in normalized or "定投" in normalized)
+        and any(token in normalized for token in _SUBSCRIPTION_TITLE_KEYWORDS)
+    )
+
+
+_RULE_TABLE_KEYWORDS = (
+    "暂停申购",
+    "恢复申购",
+    "开放申购",
+    "限制申购",
+    "代销机构",
+    "直销机构",
+    "限额",
+    "限购",
+)
+_RULE_TABLE_KEYWORD_PATTERN = "|".join(
+    re.escape(keyword) for keyword in _RULE_TABLE_KEYWORDS
+)
+_RULE_CHANNEL_PATTERNS = (
+    ("direct", r"(?:基金管理人)?直销(?:机构|渠道|电子交易平台)?"),
+    ("distributor", r"(?:各?代销机构|代销渠道)"),
+)
+
+
+def _subscription_rule_table(text: str) -> dict[str, str]:
+    """Read a manager notice table that maps each share code to a rule.
+
+    These notices use a ``份额代码 ... 限制规则`` table instead of the
+    per-share limit table used by fund-specific notices. Rows often wrap the
+    rule onto the following lines, and each fund group starts with a numeric
+    sequence line, so the parser works on the original extracted lines.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    header_end: int | None = None
+    for index, line in enumerate(lines):
+        window = "".join(lines[index:index + 2])
+        if "份额代码" in window and "限制规则" in window:
+            header_end = (
+                index
+                if "份额代码" in line and "限制规则" in line
+                else index + 1
+            )
+            break
+    if header_end is None:
+        return {}
+    rows: dict[str, str] = {}
+    current_code: str | None = None
+    current_parts: list[str] = []
+
+    def flush() -> None:
+        if current_code is not None:
+            rows[current_code] = "".join(current_parts)
+
+    for line in lines[header_end + 1:]:
+        if "特别提示" in line or re.match(r"^(?:二|2)[、.]", line):
+            break
+        code_match = re.match(
+            r"^(?:\d{1,3}\s+)?(\d{6})(?:\s+|(?=[^\d]))(.*)$",
+            line,
+        )
+        if code_match:
+            flush()
+            current_code = code_match.group(1)
+            remainder = code_match.group(2)
+            rule_match = re.search(_RULE_TABLE_KEYWORD_PATTERN, remainder)
+            current_parts = (
+                [remainder[rule_match.start():]] if rule_match else []
+            )
+            continue
+        if current_code is None:
+            continue
+        if re.fullmatch(r"\d{1,3}", line):
+            continue
+        current_parts.append(line)
+    flush()
+    return rows
+
+
+def _rule_limit_amount(text: str) -> Decimal | None:
+    match = re.search(
+        r"(?:限额|限购|限制申购(?:金额)?)"
+        r"(?:为|不超过|不得超过|调整为)?"
+        r"(?P<amount>\d[\d,]*(?:\.\d+)?)"
+        rf"(?P<unit>{_LIMIT_UNIT_PATTERN})",
+        text,
+    )
+    if match is None:
+        return None
+    return _limit_amount(match.group("amount"), match.group("unit"))
+
+
+def _rule_status(rule: str) -> tuple[str, Decimal | None] | None:
+    compact = re.sub(r"\s+", "", rule)
+    if "暂停申购" in compact:
+        return "suspended", None
+    amount = _rule_limit_amount(compact)
+    if "恢复申购" in compact or "开放申购" in compact:
+        return ("limited", amount) if amount is not None else ("open", None)
+    if amount is not None:
+        return "limited", amount
+    return None
+
+
+def _rule_row_state(rule: str) -> tuple[str, Decimal | None] | None:
+    compact = re.sub(r"\s+", "", rule)
+    channel_states: dict[str, tuple[str, Decimal | None]] = {}
+    for channel, label in _RULE_CHANNEL_PATTERNS:
+        match = re.search(
+            rf"{label}[：:]?"
+            r"(?P<rule>暂停申购|恢复申购|开放申购|限额[^，。；]*|"
+            r"限购[^，。；]*|限制申购[^，。；]*)",
+            compact,
+        )
+        if match is None:
+            continue
+        parsed = _rule_status(match.group("rule"))
+        if parsed is not None:
+            channel_states[channel] = parsed
+    if channel_states:
+        # Keep the existing policy for notices that separate direct sales
+        # and distributors: the public single-limit field follows direct
+        # sales when both are given.
+        return channel_states.get("direct") or channel_states.get("distributor")
+    return _rule_status(compact)
+
+
 def parse_subscription_announcement(
     title: str,
     text: str,
     shares: dict[str, SummaryShare],
     source_url: str,
+    *,
+    require_share_code: bool = False,
 ) -> list[SubscriptionState]:
     compact = re.sub(r"\s+", "", text)
     normalized_title = re.sub(r"\s+", "", title)
-    if "节假日" in normalized_title:
+    if any(token in normalized_title for token in _NON_TRADING_TITLE_TOKENS):
         return []
+    rule_rows = _subscription_rule_table(text)
+    if rule_rows:
+        effective_date = _announcement_date(compact)
+        rule_states: list[SubscriptionState] = []
+        for code, rule in rule_rows.items():
+            share = shares.get(code)
+            if share is None:
+                continue
+            parsed = _rule_row_state(rule)
+            if parsed is None:
+                continue
+            status, amount = parsed
+            rule_states.append(
+                SubscriptionState(
+                    code=code,
+                    status=status,
+                    limit_amount=amount,
+                    currency=share.currency,
+                    effective_date=effective_date,
+                    source_url=source_url,
+                    channel="全部渠道",
+                )
+            )
+        return rule_states
     cancels_limit = (
         ("取消" in normalized_title or "解除" in normalized_title)
         and "限制" in normalized_title
@@ -1111,6 +1285,14 @@ def parse_subscription_announcement(
         return []
 
     codes = _announcement_share_codes(compact, normalized_title, shares)
+    if require_share_code:
+        # Manager-level notices cover only the share classes they name.
+        # Never fall back to every share of the product for those notices.
+        mentioned = set(_announcement_table_codes(compact))
+        mentioned.update(re.findall(r"(?<!\d)(\d{6})(?!\d)", compact))
+        codes = [code for code in codes if code in mentioned]
+        if not codes:
+            return []
     scoped_shares = {code: shares[code] for code in codes}
     limits = (
         _announcement_limits(text, compact, scoped_shares)
@@ -1177,12 +1359,7 @@ def subscription_documents(detail_html: str) -> list[DisclosureDocument]:
     return [
         document
         for document in disclosure_documents(fund_html, "")
-        if any(
-            token in document.title
-            for token in ("申购", "定投", "金额", "限制", "暂停", "恢复", "大额")
-        )
-        and ("申购" in document.title or "定投" in document.title)
-        and "节假日" not in document.title
+        if _is_subscription_limit_title(document.title)
     ][:12]
 
 
@@ -1369,19 +1546,324 @@ def merge_summary_share(
         shares[share.code] = (share, source_url)
 
 
+_MANAGER_COMPANY_LINK_PATTERN = re.compile(
+    r"advanced_search_comp\.html\?[^\"'<>]*?code=(?P<code>\d+)"
+    r"[^\"'<>]*?compShortName=(?P<name>[^\"'&<>]+)"
+)
+
+
+def manager_company_identity(detail_html: str) -> tuple[str, str] | None:
+    for match in _MANAGER_COMPANY_LINK_PATTERN.finditer(detail_html):
+        name = unquote(html.unescape(match.group("name"))).strip()
+        if name:
+            return match.group("code"), name
+    return None
+
+
+def _parse_cache_date(value: object) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+class ManagerAnnouncementStore(Protocol):
+    def load(
+        self, company_code: str
+    ) -> tuple[str, date | None, list[dict[str, Any]]] | None: ...
+
+    def save(
+        self,
+        company_code: str,
+        company_name: str,
+        fetched_through: date | None,
+        documents: list[dict[str, Any]],
+    ) -> None: ...
+
+
+class DatabaseManagerAnnouncementStore:
+    """Persist manager announcements and the per-company fetch watermark."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def load(
+        self, company_code: str
+    ) -> tuple[str, date | None, list[dict[str, Any]]] | None:
+        company = self._session.get(ManagerAnnouncementCompany, company_code)
+        if company is None:
+            return None
+        rows = self._session.scalars(
+            select(ManagerAnnouncementDocument)
+            .where(ManagerAnnouncementDocument.company_code == company_code)
+            .order_by(
+                ManagerAnnouncementDocument.report_date,
+                ManagerAnnouncementDocument.url,
+            )
+        )
+        return (
+            company.company_name,
+            company.fetched_through,
+            [
+                {
+                    "title": row.title,
+                    "url": row.url,
+                    "date": row.report_date.isoformat() if row.report_date else "",
+                    "text": row.text,
+                }
+                for row in rows
+            ],
+        )
+
+    def save(
+        self,
+        company_code: str,
+        company_name: str,
+        fetched_through: date | None,
+        documents: list[dict[str, Any]],
+    ) -> None:
+        company = self._session.get(ManagerAnnouncementCompany, company_code)
+        if company is None:
+            company = ManagerAnnouncementCompany(
+                company_code=company_code,
+                company_name=company_name,
+            )
+            self._session.add(company)
+        else:
+            company.company_name = company_name
+        company.fetched_through = fetched_through
+        existing = {
+            row.url: row
+            for row in self._session.scalars(
+                select(ManagerAnnouncementDocument).where(
+                    ManagerAnnouncementDocument.company_code == company_code
+                )
+            )
+        }
+        wanted_urls: set[str] = set()
+        for document in documents:
+            url = str(document.get("url") or "")
+            title = str(document.get("title") or "")
+            text = str(document.get("text") or "")
+            if not url or not title:
+                continue
+            wanted_urls.add(url)
+            report_date = _parse_cache_date(document.get("date"))
+            row = existing.get(url)
+            if row is None:
+                self._session.add(
+                    ManagerAnnouncementDocument(
+                        company_code=company_code,
+                        title=title,
+                        url=url,
+                        report_date=report_date,
+                        text=text,
+                    )
+                )
+            else:
+                row.title = title
+                row.report_date = report_date
+                row.text = text
+        for url, row in existing.items():
+            if url not in wanted_urls:
+                self._session.delete(row)
+
+
+def _manager_subscription_documents(
+    client: httpx.Client,
+    detail_html: str,
+    end_date: date,
+    *,
+    store: ManagerAnnouncementStore,
+    cache: dict[str, Any] | None = None,
+) -> tuple[list[tuple[DisclosureDocument, str]], list[str]]:
+    identity = manager_company_identity(detail_html)
+    if identity is None:
+        return [], []
+    company_code, company_name = identity
+    result_key = f"{company_code}:{company_name}"
+    if cache is not None and result_key in cache:
+        return cache[result_key]
+    stored = store.load(company_code)
+    if stored is None:
+        fetched_through: date | None = None
+        stored_documents: list[dict[str, Any]] = []
+    else:
+        _, fetched_through, stored_documents = stored
+    documents: list[dict[str, Any]] = []
+    for raw_document in stored_documents:
+        if (
+            isinstance(raw_document, dict)
+            and isinstance(raw_document.get("url"), str)
+            and isinstance(raw_document.get("title"), str)
+            and isinstance(raw_document.get("text"), str)
+        ):
+            documents.append(dict(raw_document))
+    documents_by_url = {document["url"]: document for document in documents}
+    incremental_start = end_date - timedelta(
+        days=MANAGER_ANNOUNCEMENT_INCREMENTAL_DAYS - 1
+    )
+    if fetched_through is None:
+        # First fetch for this company: read the full lookback window.
+        start_date = end_date - timedelta(
+            days=MANAGER_ANNOUNCEMENT_LOOKBACK_DAYS
+        )
+    else:
+        # Daily runs only read the recent window, but backfill from the
+        # last successful fetch when the scheduler was down for longer.
+        start_date = min(fetched_through, incremental_start)
+
+    warnings: list[str] = []
+    listed: dict[str, dict[str, str]] = {}
+    list_complete = True
+    start = 0
+    total = 0
+    while True:
+        query = [
+            {"name": "sEcho", "value": 1},
+            {"name": "iDisplayStart", "value": start},
+            {"name": "iDisplayLength", "value": 100},
+            {"name": "fundCompanyShortName", "value": quote(company_name)},
+            {"name": "startUploadDate", "value": start_date.isoformat()},
+            {"name": "endUploadDate", "value": end_date.isoformat()},
+            {"name": "companyCode", "value": company_code},
+        ]
+        try:
+            response = client.get(
+                EID_COMPANY_ANNOUNCEMENT_URL,
+                params={"aoData": json.dumps(query, ensure_ascii=False)},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            warnings.append(f"基金管理人公告列表: {exc}")
+            list_complete = False
+            break
+        rows = payload.get("aaData") or []
+        if not total:
+            try:
+                total = int(payload.get("iTotalRecords") or 0)
+            except (TypeError, ValueError):
+                total = 0
+        for row in rows:
+            title = str(row.get("reportName") or "").strip()
+            instance_id = row.get("uploadInfoId")
+            if instance_id is None or not _is_subscription_limit_title(title):
+                continue
+            url = (
+                f"{EID_BASE_URL}/disclose/instance_show_pdf_id.do"
+                f"?instanceid={int(instance_id)}"
+            )
+            listed[url] = {
+                "title": title,
+                "date": str(row.get("reportSendDate") or "").strip(),
+            }
+        start += len(rows)
+        if not rows or (total and start >= total):
+            break
+
+    pdf_failures = False
+    if list_complete:
+        for url, metadata in listed.items():
+            existing = documents_by_url.get(url)
+            if existing is not None:
+                # Keep the cached PDF text; EID publishes corrections as a
+                # new instance id, so this URL's content is immutable.
+                existing["title"] = metadata["title"]
+                existing["date"] = metadata["date"]
+                continue
+            document = DisclosureDocument(
+                metadata["title"], url, manager_level=True
+            )
+            try:
+                text = fetch_disclosure_text(client, document)
+            except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+                warnings.append(f"{document.title}: {exc}")
+                pdf_failures = True
+                continue
+            stored_document = {
+                "title": metadata["title"],
+                "url": url,
+                "date": metadata["date"],
+                "text": text,
+            }
+            documents.append(stored_document)
+            documents_by_url[url] = stored_document
+        if not pdf_failures:
+            # Only advance the watermark when the list and every PDF in the
+            # window were fetched; otherwise the next run re-reads the gap.
+            new_fetched_through = max(fetched_through or end_date, end_date)
+        else:
+            new_fetched_through = fetched_through
+        store.save(company_code, company_name, new_fetched_through, documents)
+
+    announcements = [
+        (
+            DisclosureDocument(
+                str(document.get("title") or ""),
+                str(document["url"]),
+                manager_level=True,
+            ),
+            str(document["text"]),
+        )
+        for document in sorted(
+            documents,
+            key=lambda item: (
+                str(item.get("date") or ""),
+                str(item["url"]),
+            ),
+            reverse=True,
+        )
+    ]
+    result = (announcements, warnings)
+    if cache is not None:
+        cache[result_key] = result
+    return result
+
+
 def fetch_subscription_announcements(
     client: httpx.Client,
     detail_html: str,
+    *,
+    end_date: date | None = None,
+    session: Session | None = None,
+    manager_cache: dict[str, Any] | None = None,
 ) -> tuple[list[tuple[DisclosureDocument, str]], list[str]]:
     announcements: list[tuple[DisclosureDocument, str]] = []
     warnings: list[str] = []
+    seen: set[str] = set()
     for document in subscription_documents(detail_html):
+        if document.url in seen:
+            continue
+        seen.add(document.url)
         try:
             announcements.append(
                 (document, fetch_disclosure_text(client, document))
             )
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             warnings.append(f"{document.title}: {exc}")
+    if end_date is not None:
+        if session is None:
+            warnings.append("基金管理人公告缓存不可用：缺少数据库会话")
+        else:
+            store = DatabaseManagerAnnouncementStore(session)
+            manager_announcements, manager_warnings = (
+                _manager_subscription_documents(
+                    client,
+                    detail_html,
+                    end_date,
+                    store=store,
+                    cache=manager_cache,
+                )
+            )
+            warnings.extend(manager_warnings)
+            for document, text in manager_announcements:
+                if document.url in seen:
+                    continue
+                seen.add(document.url)
+                announcements.append((document, text))
     return announcements, warnings
 
 
@@ -1396,7 +1878,11 @@ def resolve_subscription_states(
     for document, text in announcements:
         try:
             for state in parse_subscription_announcement(
-                document.title, text, shares, document.url
+                document.title,
+                text,
+                shares,
+                document.url,
+                require_share_code=document.manager_level,
             ):
                 states_by_code.setdefault(state.code, {}).setdefault(
                     state.effective_date,
@@ -2618,6 +3104,7 @@ def run_details_sync(
         return_metrics = 0
         failures: list[str] = []
         warnings: list[str] = []
+        manager_announcement_cache: dict[str, Any] = {}
         with get_session_factory()() as session:
             if not nav_only:
                 ensure_index_master_data(
@@ -2794,7 +3281,13 @@ def run_details_sync(
                         announcements, announcement_warnings = (
                             ([], [])
                             if nav_only
-                            else fetch_subscription_announcements(client, detail_html)
+                            else fetch_subscription_announcements(
+                                client,
+                                detail_html,
+                                end_date=subscription_date,
+                                session=session,
+                                manager_cache=manager_announcement_cache,
+                            )
                         )
                         warnings.extend(
                             f"{candidate.code} {warning}"
